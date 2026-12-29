@@ -14,10 +14,6 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["QuantumNode-Labs"]
 repository = "https://github.com/QuantumNode-Labs/ShiftGate"
-homepage = "https://github.com/QuantumNode-Labs/ShiftGate"
-documentation = "https://github.com/QuantumNode-Labs/ShiftGate/tree/main/docs"
-keywords = ["post-quantum", "authentication", "ml-kem", "ml-dsa", "zero-trust"]
-categories = ["cryptography", "authentication", "web-programming", "wasm"]
 
 [workspace.dependencies]
 crypshift-core = { version = "0.2.1", default-features = false }

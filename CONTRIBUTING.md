@@ -6,7 +6,7 @@ Thank you for contributing to **ShiftGate**. Because ShiftGate implements post-q
 
 1. **No Unsafe Rust:** Every crate in `crates/` enforces `#![forbid(unsafe_code)]`. Pull requests removing or weakening this attribute will not be merged.
 2. **Strict NIST Category 5 Hybrid Baseline:** Do not introduce classical-only fallback suites or lower `minimum_nist_level` below `5`. Use exact technical terminology (`NIST Category 5 Hybrid`, `FIPS 203 ML-KEM-1024`, `FIPS 204 ML-DSA-87`).
-3. **Pure 7-Bit ASCII & Zero Emojis:** Source files, UI templates, comments, and documentation must remain clean, institutional, and free of emojis.
+3. **Clean Technical Prose:** Source files, comments, and documentation must remain concise and institutional.
 4. **Build OPSEC:** Release binaries and WebAssembly artifacts must compile cleanly through `scripts/build_wasm.py` and `--remap-path-prefix` with `0` host filesystem path leaks.
 
 ## Pre-Submission Verification Checklist
@@ -21,9 +21,8 @@ cargo test -p shiftgate-protocol -p shiftgate-keygen -p shiftgate-daemon
 cargo build --release -p shiftgate-keygen -p shiftgate-daemon -p shiftgate-fuzz
 ./target/release/shiftgate-fuzz
 
-# 3. OPSEC-sanitized WebAssembly build + TypeScript strict build
+# 3. OPSEC-sanitized WebAssembly client package -> wasm-pkg/
 python3 scripts/build_wasm.py
-cd web && npm ci && npm run build && cd ..
 
 # 4. End-to-end live protocol & anti-MITM integration suite
 node scripts/verify_e2e.mjs

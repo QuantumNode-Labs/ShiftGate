@@ -83,11 +83,8 @@ Full binary layouts and length-prefixed `AAD` grammars are specified in [docs/WI
 RUSTFLAGS="--remap-path-prefix=$(pwd)=/src --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$HOME=/build" \
   cargo build --release -p shiftgate-keygen -p shiftgate-daemon
 
-# 2. Build & OPSEC-sanitize shiftgate-wasm (strips Wasm `name` & `producers` sections)
+# 2. Build & OPSEC-sanitize shiftgate-wasm -> wasm-pkg/ (strips Wasm `name` & `producers` sections)
 python3 scripts/build_wasm.py
-
-# 3. Build TypeScript SDK & React Operator Console -> web/dist/
-cd web && npm ci && npm run build && cd ..
 ```
 
 Initialize a vault and manage operators with `shiftgate-keygen`:
@@ -129,42 +126,61 @@ For isolated evaluation without installing Rust or Nginx on the host:
 docker compose up --build
 ```
 
-On first startup, the container initializes `./docker-vault/`, binds `shiftgate-daemon` to `/run/shiftgate/api.sock` under an unprivileged user, and serves the console on `http://127.0.0.1:8080`:
+On first startup, the container initializes `./docker-vault/`, binds `shiftgate-daemon` to `/run/shiftgate/api.sock` under an unprivileged user, and exposes the unadvertised capability gateway behind Nginx on `http://127.0.0.1:8080` (returning `404` on all non-capability routes):
 - Operator Keyfile: `./docker-vault/operators/admin/shiftgate-admin.sgk`
 - Generated Passphrase: `./docker-vault/operators/admin/PASSPHRASE.txt`
 
 ---
 
-## TypeScript SDK Usage (`web/src/shiftgateClient.ts`)
+## WebAssembly Client SDK Usage (`shiftgate-wasm` / `wasm-pkg`)
 
-```typescript
-import {
-  ShiftGateClient,
-  verifyRecordDetachedInWasm,
-} from './shiftgateClient';
+Integrators embed the OPSEC-stripped `wasm-pkg/` ES module directly into their own browser application, desktop shell, or CLI runner:
+
+```javascript
+import init, {
+  WasmShiftGateSession,
+  verify_detached_vault_record_wasm,
+} from './wasm-pkg/shiftgate_wasm.js';
+
+await init();
 
 // 1. Unseal .sgk locally inside WASM linear memory (0 network packets on wrong passphrase)
-const client = await ShiftGateClient.unlock(sgkFileText, passphrase);
+const session = WasmShiftGateSession.unlock(sgkFileText, passphrase);
+const prefix = session.gateway_prefix; // e.g. "/__sgg_<48hex>/"
 
 try {
-  // 2. Verify bidirectional sealed PQC transport (stateless HMAC ticket + mutual AES-256-GCM response)
-  await client.ping();
+  // 2. Fetch stateless 72-byte challenge ticket (0 bytes allocated in server RAM)
+  const chlRes = await fetch(`${prefix}challenge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  const chl = await chlRes.json();
 
-  // 3. Sign a governance record in WASM (Ed25519 + ML-DSA-87) and seal via X25519 + ML-KEM-1024
-  await client.upsertRecord({
-    id: 'prod-root-ceremony-2026',
-    title: 'Q4 Root Quorum Attestation',
-    classification: 'RESTRICTED',
-    content: 'Quorum 3-of-5 attested under NIST Category 5 Hybrid policy.',
+  // 3. Seal hybrid X25519 + ML-KEM-1024 envelope + sign Ed25519 + ML-DSA-87 PoP token
+  const prep = session.prepare_request(
+    'ping',
+    chl.challenge_ticket_hex,
+    chl.server_unix,
+    JSON.stringify({ op: 'ping' }),
+  );
+  const res = await fetch(`${prefix}ping`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'X-CrypShift-Token': prep.token,
+    },
+    body: prep.envelope,
   });
 
-  // 4. List records and independently re-verify detached ML-DSA-87 signature in browser WASM
-  const { records, trustBundleJson } = await client.listRecords();
-  const proof = await verifyRecordDetachedInWasm(trustBundleJson, records[0]);
-  console.log(`Verified ${proof.suite} for KeyId ${proof.kid} in ${proof.elapsedMs} ms`);
+  // 4. Authenticate HTTP status + decrypt AES-256-GCM mutual response
+  const rawBody = new Uint8Array(await res.arrayBuffer());
+  const verifiedJson = JSON.parse(session.open_response(prep.request_id, res.status, rawBody));
+  prep.free();
 } finally {
-  // 5. Explicitly zeroize WASM keysets, gateway prefix, and pending response keys
-  client.lockAndZeroize();
+  // 5. Explicitly zeroize WASM signing keysets, capability prefix, and response keys
+  session.zeroize();
+  session.free();
 }
 ```
 
@@ -207,7 +223,6 @@ node scripts/verify_e2e.mjs
 | [`crates/shiftgate-daemon`](crates/shiftgate-daemon) | Zero-TCP Unix-socket PQC verification & signed-record daemon (`systemd LoadCredential` + `SG_AUDIT_EVENT`) |
 | [`crates/shiftgate-wasm`](crates/shiftgate-wasm) | Zeroizing WebAssembly client session (`WasmShiftGateSession`) & browser detached verifier |
 | [`crates/shiftgate-fuzz`](crates/shiftgate-fuzz) | Structure-aware cryptographic, parser, and multi-threaded Unix-socket fuzzer (`510,025` cases) |
-| [`web/`](web) | Reusable TypeScript SDK (`src/shiftgateClient.ts`) & Institutional Operator Console (`src/App.tsx`) |
 | [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | Adversarial model, security guarantees, and explicit out-of-scope boundaries |
 | [`docs/WIRE_SPECIFICATION.md`](docs/WIRE_SPECIFICATION.md) | Domain separators, binary ticket/response byte offsets, `.sgk` v2 schema, and canonical `AAD` grammar |
 | [`examples/polyglot_verifiers/`](examples/polyglot_verifiers) | Cross-language backend verification reference for Node.js, Python, and Go (`CrypShift v0.2.1+`) |

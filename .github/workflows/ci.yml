@@ -32,8 +32,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
-          cache-dependency-path: web/package-lock.json
 
       - name: Run Rust unit tests
         run: cargo test -p shiftgate-protocol -p shiftgate-keygen -p shiftgate-daemon
@@ -49,12 +47,5 @@ jobs:
       - name: Build OPSEC-sanitized WebAssembly module
         run: python3 scripts/build_wasm.py
 
-      - name: Build TypeScript SDK & Admin Console
-        working-directory: web
-        run: |
-          npm ci
-          npm run build
-
       - name: Run live E2E protocol & anti-MITM verification
         run: node scripts/verify_e2e.mjs
-

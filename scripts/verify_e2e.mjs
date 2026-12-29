@@ -2,7 +2,7 @@
 /**
  * ShiftGate End-to-End Security & Protocol Verification Suite
  * Tests real `shiftgate-keygen`, real `shiftgate-daemon` (over Unix Domain Socket + CREDENTIALS_DIRECTORY),
- * and the OPSEC-stripped `web/src/wasm/shiftgate_wasm_bg.wasm` module.
+ * and the OPSEC-stripped `wasm-pkg/shiftgate_wasm_bg.wasm` module.
  */
 
 import assert from 'node:assert/strict';
@@ -17,8 +17,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
 const KEYGEN_BIN = path.join(REPO_ROOT, 'target', 'release', 'shiftgate-keygen');
 const DAEMON_BIN = path.join(REPO_ROOT, 'target', 'release', 'shiftgate-daemon');
-const WASM_JS = path.join(REPO_ROOT, 'web', 'src', 'wasm', 'shiftgate_wasm.js');
-const WASM_BG = path.join(REPO_ROOT, 'web', 'src', 'wasm', 'shiftgate_wasm_bg.wasm');
+const WASM_JS = path.join(REPO_ROOT, 'wasm-pkg', 'shiftgate_wasm.js');
+const WASM_BG = path.join(REPO_ROOT, 'wasm-pkg', 'shiftgate_wasm_bg.wasm');
 
 function unixRequest(socketPath, reqPath, headers, bodyBuf) {
   return new Promise((resolve, reject) => {

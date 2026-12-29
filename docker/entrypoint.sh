@@ -26,7 +26,7 @@ if [ ! -f "${SERVER_DIR}/server-kem.csks" ]; then
     echo " Operator Keyfile & Passphrase written to host volume:"
     echo "   ./docker-vault/operators/${OP_LABEL}/shiftgate-${OP_LABEL}.sgk"
     echo "   ./docker-vault/operators/${OP_LABEL}/PASSPHRASE.txt"
-    echo " Console listening on: http://127.0.0.1:8080"
+    echo " Capability Gateway listening on: http://127.0.0.1:8080"
     echo "=================================================================="
 fi
 

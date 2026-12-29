@@ -1,9 +1,7 @@
 target/
 .git/
 .github/
-web/node_modules/
-web/dist/
-web/src/wasm/
+wasm-pkg/
 .demo-vault/
 docker-vault/
 *.sgk
@@ -13,4 +11,3 @@ docker-vault/
 *.secret
 *.seed
 PASSPHRASE*.txt
-

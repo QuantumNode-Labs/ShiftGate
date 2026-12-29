@@ -119,7 +119,7 @@ def strip_and_scrub_wasm(wasm_bytes: bytes, extra_tokens: list[bytes]) -> tuple[
 
 def main() -> int:
     repo_root = Path(__file__).resolve().parent.parent
-    out_dir = repo_root / "web" / "src" / "wasm"
+    out_dir = repo_root / "wasm-pkg"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     home = os.environ.get("HOME", "")
@@ -192,13 +192,17 @@ def main() -> int:
     )
 
     print("[4/4] Running OPSEC leak verification...")
+    (out_dir / "package.json").write_text(
+        '{\n  "name": "@quantumnode/shiftgate-wasm",\n  "version": "0.1.0",\n  "type": "module",\n  "main": "shiftgate_wasm.js",\n  "types": "shiftgate_wasm.d.ts"\n}\n',
+        encoding="utf-8",
+    )
     js_bytes = (out_dir / "shiftgate_wasm.js").read_bytes()
     for forbidden in extra_tokens + [b"/home/"]:
         if forbidden and (forbidden in clean_bytes or forbidden in js_bytes):
             print(f"OPSEC FAILURE: forbidden token {forbidden!r} detected in WASM artifacts!", file=sys.stderr)
             return 1
 
-    print("      OPSEC check passed: 0 host path or username leaks in web/src/wasm/.")
+    print("      OPSEC check passed: 0 host path or username leaks in wasm-pkg/.")
     return 0
 
 

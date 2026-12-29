@@ -10,6 +10,5 @@ All notable changes to **ShiftGate** are documented in this file.
 - **`shiftgate-daemon`**: Zero-TCP Unix-domain-socket verification daemon supporting `systemd LoadCredential` (`$CREDENTIALS_DIRECTORY`), RFC 9112 header hardening, hot-reloaded `trust-bundle.json` revocations, post-authentication `SpentNonceFilter`, and structured `SG_AUDIT_EVENT` JSON logging.
 - **`shiftgate-wasm`**: Zeroizing WebAssembly client session (`WasmShiftGateSession`) and browser-side detached `Ed25519 + ML-DSA-87` verifier.
 - **`shiftgate-fuzz`**: Reproducible 510,000+ execution fuzzing suite covering canonical framing collision resistance, stateless challenge MAC/clock boundaries, response AEAD integrity, `.sgk` parser bounds, detached PQC record mutations, and multi-threaded hostile Unix-socket HTTP streams.
-- **`web/`**: Reusable TypeScript client SDK (`shiftgateClient.ts`) and institutional operator console (`App.tsx`) with 600-second inactivity auto-zeroize and `pagehide` memory scrubbing.
 - **Deployment & Verification**: Hardened `systemd` service unit, polyglot verifier reference (`Node.js`, `Python`, `Go`), OPSEC WASM section stripper (`scripts/build_wasm.py`), live E2E test runner (`scripts/verify_e2e.mjs`), and optional Docker sandbox.
 

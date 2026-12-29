@@ -10,7 +10,6 @@
 | `shiftgate-keygen` | `0.1.x` | Active |
 | `shiftgate-daemon` | `0.1.x` | Active |
 | `shiftgate-wasm` | `0.1.x` | Active |
-| `shiftgate-console` (`web/`) | `0.1.x` | Active |
 
 ## Built-in Security Invariants
 
