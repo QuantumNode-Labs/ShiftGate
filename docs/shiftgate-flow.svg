@@ -1,0 +1,267 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1360 840" width="1360" height="840" role="img" aria-label="ShiftGate Protocol State Machine S0 through S10 and SR">
+  <defs>
+    <marker id="arrow-solid" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1E293B"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0052FF"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#047857"/>
+    </marker>
+    <marker id="arrow-reject" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Card Canvas (High contrast in both GitHub Dark & Light themes) -->
+  <rect x="4" y="4" width="1352" height="832" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+
+  <!-- Top Header Bar -->
+  <rect x="4" y="4" width="1352" height="62" rx="14" fill="#F8FAFC"/>
+  <rect x="4" y="52" width="1352" height="14" fill="#F8FAFC"/>
+  <line x1="4" y1="66" x2="1356" y2="66" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <text x="28" y="31" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#0F172A">ShiftGate Protocol State Machine &amp; Cryptographic Flow (S0 .. S10 + SR)</text>
+  <text x="28" y="51" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#475569">NIST Category 5 Hybrid | Argon2id (19 MiB) + Ed25519/ML-DSA-87 + X25519/ML-KEM-1024 + Mutual AES-256-GCM</text>
+
+  <!-- Legend -->
+  <line x1="935" y1="28" x2="975" y2="28" stroke="#1E293B" stroke-width="2" marker-end="url(#arrow-solid)"/>
+  <text x="983" y="32" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155">Verified Transition</text>
+  <line x1="1125" y1="28" x2="1165" y2="28" stroke="#DC2626" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arrow-reject)"/>
+  <text x="1173" y="32" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#991B1B">Rejection / Zeroize</text>
+
+  <rect x="935" y="42" width="12" height="12" rx="3" fill="#EDE9FE" stroke="#7C3AED" stroke-width="1.2"/>
+  <text x="953" y="52" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#475569">Client WASM RAM</text>
+  <rect x="1070" y="42" width="12" height="12" rx="3" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>
+  <text x="1088" y="52" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#475569">Unix-Socket Daemon</text>
+  <rect x="1218" y="42" width="12" height="12" rx="3" fill="#D1FAE5" stroke="#059669" stroke-width="1.2"/>
+  <text x="1236" y="52" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#475569">Active PoP Session</text>
+
+  <!-- ======================================================================= -->
+  <!-- TIER 1: CLIENT UNLOCK -> STATELESS CHALLENGE -> HYBRID PQC SEALING      -->
+  <!-- ======================================================================= -->
+
+  <!-- Zone 1: Client WASM Vault Unlock -->
+  <rect x="24" y="84" width="584" height="296" rx="10" fill="#FAF8FF" stroke="#C4B5FD" stroke-width="1.5"/>
+  <text x="40" y="108" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#4C1D95">1. Client WASM -- Vault Unlock (Local Linear Memory)</text>
+
+  <!-- S0 -->
+  <rect x="42" y="126" width="234" height="96" rx="8" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2"/>
+  <rect x="54" y="138" width="34" height="20" rx="4" fill="#5B21B6"/>
+  <text x="71" y="152" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">S0</text>
+  <text x="96" y="153" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Locked Vault</text>
+  <text x="54" y="177" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">Clean RAM (0 secrets loaded)</text>
+  <text x="54" y="195" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#64748B">0 /__sgg_/ routes in JS/HTML</text>
+
+  <!-- S1 -->
+  <rect x="42" y="264" width="234" height="96" rx="8" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2"/>
+  <rect x="54" y="276" width="34" height="20" rx="4" fill="#5B21B6"/>
+  <text x="71" y="290" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">S1</text>
+  <text x="96" y="291" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Keyfile .sgk Intake</text>
+  <text x="54" y="315" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">Local File API (&lt;= 256 KiB)</text>
+  <text x="54" y="333" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#64748B">Validate SGK-V2 outer schema</text>
+
+  <!-- S2 -->
+  <rect x="346" y="188" width="244" height="122" rx="8" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2"/>
+  <rect x="358" y="200" width="34" height="20" rx="4" fill="#5B21B6"/>
+  <text x="375" y="214" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">S2</text>
+  <text x="400" y="215" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Argon2id + Unseal</text>
+  <text x="358" y="239" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">Argon2id (19 MiB) + HKDF</text>
+  <text x="358" y="257" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">AES-256-GCM open .sgk</text>
+  <text x="358" y="275" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#0052FF">Derive /__sgg_&lt;48hex&gt;/</text>
+  <text x="358" y="293" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#64748B">Load Ed25519 + ML-DSA-87</text>
+
+  <!-- S0 <-> S1 arrows -->
+  <line x1="115" y1="222" x2="115" y2="260" stroke="#1E293B" stroke-width="1.8" marker-end="url(#arrow-solid)"/>
+  <text x="108" y="246" text-anchor="end" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#1E293B">.sgk + pass</text>
+
+  <line x1="195" y1="264" x2="195" y2="226" stroke="#DC2626" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#arrow-reject)"/>
+  <text x="202" y="246" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#B91C1C">Bad header (0 pkts)</text>
+
+  <!-- S1 -> S2 -->
+  <path d="M 276 312 L 314 312 L 314 268 L 342 268" fill="none" stroke="#1E293B" stroke-width="1.8" marker-end="url(#arrow-solid)"/>
+  <text x="312" y="328" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#334155">KDF</text>
+
+  <!-- S2 -.-> S0 -->
+  <path d="M 468 188 L 468 156 L 280 156" fill="none" stroke="#DC2626" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrow-reject)"/>
+  <text x="378" y="149" text-anchor="middle" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#B91C1C">Wrong key: wipe RAM (0 pkts)</text>
+
+  <!-- Zone 2: Daemon Stateless Challenge -->
+  <rect x="660" y="84" width="308" height="296" rx="10" fill="#F0F9FF" stroke="#7DD3FC" stroke-width="1.5"/>
+  <text x="676" y="108" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0369A1">2. Daemon -- Stateless Challenge</text>
+
+  <!-- S3 -->
+  <rect x="682" y="188" width="264" height="122" rx="8" fill="#FFFFFF" stroke="#0284C7" stroke-width="2"/>
+  <rect x="694" y="200" width="34" height="20" rx="4" fill="#0369A1"/>
+  <text x="711" y="214" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">S3</text>
+  <text x="736" y="215" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Stateless HMAC Ticket</text>
+  <text x="694" y="239" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">nonce_32B || ts_u64 || HMAC</text>
+  <text x="694" y="257" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">72 bytes, TTL = 20s (+/-10s)</text>
+  <text x="694" y="275" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#0369A1">0 bytes stored in server RAM</text>
+  <text x="694" y="293" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#64748B">Immune to pool-exhaustion DoS</text>
+
+  <!-- S2 -> S3 -->
+  <line x1="590" y1="248" x2="678" y2="248" stroke="#0052FF" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <text x="634" y="238" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" fill="#0052FF">POST</text>
+  <text x="634" y="264" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#334155">/challenge</text>
+
+  <!-- Zone 3: Client WASM PQC Sealing -->
+  <rect x="1020" y="84" width="316" height="296" rx="10" fill="#FAF8FF" stroke="#C4B5FD" stroke-width="1.5"/>
+  <text x="1036" y="108" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#4C1D95">3. Client WASM -- Hybrid Sealing</text>
+
+  <!-- S4 -->
+  <rect x="1042" y="188" width="272" height="122" rx="8" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2"/>
+  <rect x="1054" y="200" width="34" height="20" rx="4" fill="#5B21B6"/>
+  <text x="1071" y="214" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">S4</text>
+  <text x="1096" y="215" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">KEM Envelope &amp; PoP JWT</text>
+  <text x="1054" y="239" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">Mint 32B single-use resp_key</text>
+  <text x="1054" y="257" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">Seal: X25519 + ML-KEM-1024</text>
+  <text x="1054" y="275" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">Sign: Ed25519 + ML-DSA-87</text>
+  <text x="1054" y="293" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#64748B">Bind sub, act, chl, env_sha256</text>
+
+  <!-- S3 -> S4 -->
+  <line x1="946" y1="248" x2="1038" y2="248" stroke="#1E293B" stroke-width="2" marker-end="url(#arrow-solid)"/>
+  <text x="992" y="238" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#334155">ticket_hex</text>
+  <text x="992" y="264" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#64748B">+ server_unix</text>
+
+  <!-- Mid-tier Routing Bus: S4 -> S5 -->
+  <path d="M 1178 310 L 1178 408 L 148 408 L 148 482" fill="none" stroke="#0052FF" stroke-width="2.2" marker-end="url(#arrow-blue)"/>
+  <rect x="405" y="394" width="530" height="26" rx="6" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+  <text x="670" y="411" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600" fill="#1D4ED8">POST /__sgg_&lt;48hex&gt;/&lt;action&gt;  [X-CrypShift-Token + binary KEM ciphertext]</text>
+
+  <!-- ======================================================================= -->
+  <!-- TIER 2: DAEMON VERIFICATION -> REJECTION / COMMIT -> ACTIVE SESSION     -->
+  <!-- ======================================================================= -->
+
+  <!-- Zone 4: Daemon Verification -->
+  <rect x="24" y="440" width="750" height="196" rx="10" fill="#F0F9FF" stroke="#7DD3FC" stroke-width="1.5"/>
+  <text x="40" y="464" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0369A1">4. Daemon -- Multi-Stage Post-Quantum Verification (Unix Socket)</text>
+
+  <!-- S5 -->
+  <rect x="42" y="486" width="218" height="126" rx="8" fill="#FFFFFF" stroke="#0284C7" stroke-width="2"/>
+  <rect x="54" y="498" width="34" height="20" rx="4" fill="#0369A1"/>
+  <text x="71" y="512" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">S5</text>
+  <text x="95" y="513" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Pre-Auth &amp; PQC Sig</text>
+  <text x="54" y="537" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">Cat-5 floor (&gt;= 6,300 B)</text>
+  <text x="54" y="555" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">Verify Ed25519+ML-DSA-87</text>
+  <text x="54" y="573" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">Hot trust-bundle.json</text>
+  <text x="54" y="591" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#64748B">Enforce sub == header.kid</text>
+
+  <!-- S6 -->
+  <rect x="292" y="486" width="218" height="126" rx="8" fill="#FFFFFF" stroke="#0284C7" stroke-width="2"/>
+  <rect x="304" y="498" width="34" height="20" rx="4" fill="#0369A1"/>
+  <text x="321" y="512" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">S6</text>
+  <text x="345" y="513" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Binding &amp; Replay Gate</text>
+  <text x="304" y="537" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">ct_eq(SHA256, env_sha256)</text>
+  <text x="304" y="555" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">Verify 72B HMAC ticket</text>
+  <text x="304" y="573" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#0369A1">Burn nonce in SpentFilter</text>
+  <text x="304" y="591" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#64748B">Single-use guaranteed</text>
+
+  <!-- S7 -->
+  <rect x="542" y="486" width="216" height="126" rx="8" fill="#FFFFFF" stroke="#0284C7" stroke-width="2"/>
+  <rect x="554" y="498" width="34" height="20" rx="4" fill="#0369A1"/>
+  <text x="571" y="512" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">S7</text>
+  <text x="595" y="513" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">KEM Decapsulation</text>
+  <text x="554" y="537" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">Pin X25519 + ML-KEM-1024</text>
+  <text x="554" y="555" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">Length-prefixed AAD open</text>
+  <text x="554" y="573" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">Extract 32B resp_key</text>
+  <text x="554" y="591" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#64748B">Verify inner action match</text>
+
+  <!-- S5 -> S6 -> S7 -->
+  <line x1="260" y1="549" x2="288" y2="549" stroke="#1E293B" stroke-width="1.8" marker-end="url(#arrow-solid)"/>
+  <line x1="510" y1="549" x2="538" y2="549" stroke="#1E293B" stroke-width="1.8" marker-end="url(#arrow-solid)"/>
+
+  <!-- Zone 5: Cryptographic Rejection Gate (SR) -->
+  <rect x="24" y="666" width="750" height="148" rx="10" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.5"/>
+  <text x="40" y="690" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#991B1B">5. Cryptographic Rejection &amp; SIEM Alerting</text>
+
+  <!-- SR -->
+  <rect x="42" y="704" width="430" height="94" rx="8" fill="#FFFFFF" stroke="#DC2626" stroke-width="2"/>
+  <rect x="54" y="716" width="34" height="20" rx="4" fill="#DC2626"/>
+  <text x="71" y="730" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">SR</text>
+  <text x="96" y="731" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Rejection Gate (HTTP 401 / 422 / 503)</text>
+  <text x="54" y="754" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#334155">Emit structured SG_SIEM_EVENT to journald / Wazuh</text>
+  <text x="54" y="773" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#991B1B">Initial handshake error -&gt; Zeroize S0 | Mid-session -&gt; S8</text>
+
+  <rect x="492" y="704" width="266" height="94" rx="8" fill="#FFF5F5" stroke="#FECACA" stroke-width="1.2"/>
+  <text x="506" y="726" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#991B1B">Fail-Closed Recovery Rules:</text>
+  <text x="506" y="746" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#7F1D1D">1. Boot ping fail: zeroize() -&gt; S0</text>
+  <text x="506" y="764" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#7F1D1D">2. Tampered HTTP resp: abort WASM</text>
+  <text x="506" y="782" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#7F1D1D">3. Open session 422: retry via S3</text>
+
+  <!-- Rejection arrows into SR -->
+  <path d="M 148 612 L 148 650 L 342 650 L 342 700" fill="none" stroke="#DC2626" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#arrow-reject)"/>
+  <text x="235" y="644" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#B91C1C">401 PQC Sig</text>
+
+  <line x1="392" y1="612" x2="392" y2="700" stroke="#DC2626" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#arrow-reject)"/>
+  <text x="398" y="644" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#B91C1C">401 Replay</text>
+
+  <path d="M 620 612 L 620 650 L 430 650 L 430 700" fill="none" stroke="#DC2626" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#arrow-reject)"/>
+  <text x="528" y="644" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#B91C1C">401 KEM / AAD</text>
+
+  <!-- Zone 6: Daemon Write Authorization & Commit -->
+  <rect x="796" y="440" width="276" height="374" rx="10" fill="#F0F9FF" stroke="#7DD3FC" stroke-width="1.5"/>
+  <text x="812" y="464" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0369A1">6. Daemon -- Write &amp; Commit</text>
+
+  <!-- S9 -->
+  <rect x="814" y="514" width="240" height="118" rx="8" fill="#FFFFFF" stroke="#0284C7" stroke-width="2"/>
+  <rect x="826" y="526" width="34" height="20" rx="4" fill="#0369A1"/>
+  <text x="843" y="540" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">S9</text>
+  <text x="868" y="541" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Write Authorization</text>
+  <text x="826" y="565" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">operator_kid == authed_kid</text>
+  <text x="826" y="583" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">Verify detached ML-DSA-87</text>
+  <text x="826" y="601" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#64748B">SHA-256 + +/-300s window</text>
+
+  <!-- S10 -->
+  <rect x="814" y="676" width="240" height="118" rx="8" fill="#FFFFFF" stroke="#0284C7" stroke-width="2"/>
+  <rect x="826" y="688" width="40" height="20" rx="4" fill="#0369A1"/>
+  <text x="846" y="702" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">S10</text>
+  <text x="874" y="703" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Crash-Safe Commit</text>
+  <text x="826" y="727" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">Write .tmp + file.sync_all()</text>
+  <text x="826" y="745" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">Atomic rename() + dir fsync</text>
+  <text x="826" y="763" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#0369A1">Seal HTTP 200 w/ resp_key</text>
+
+  <!-- S7 -> S9 -->
+  <line x1="758" y1="566" x2="810" y2="566" stroke="#1E293B" stroke-width="1.8" marker-end="url(#arrow-solid)"/>
+  <text x="784" y="558" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.8" fill="#334155">upsert/</text>
+  <text x="784" y="580" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.8" fill="#334155">delete</text>
+
+  <!-- S9 -> S10 -->
+  <line x1="934" y1="632" x2="934" y2="672" stroke="#1E293B" stroke-width="1.8" marker-end="url(#arrow-solid)"/>
+  <text x="942" y="656" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#334155">Sig valid</text>
+
+  <!-- S9 -.-> SR -->
+  <path d="M 814 614 L 784 614 L 784 658 L 460 658 L 460 700" fill="none" stroke="#DC2626" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrow-reject)"/>
+  <text x="646" y="653" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#B91C1C">422 Bad record sig</text>
+
+  <!-- Zone 7: Client WASM Authenticated Session (S8) -->
+  <rect x="1094" y="440" width="242" height="374" rx="10" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.5"/>
+  <text x="1110" y="464" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#065F46">7. Client -- Active Session</text>
+
+  <!-- S8 -->
+  <rect x="1110" y="534" width="210" height="176" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="2.2"/>
+  <rect x="1122" y="546" width="34" height="20" rx="4" fill="#047857"/>
+  <text x="1139" y="560" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">S8</text>
+  <text x="1164" y="561" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Verified Session</text>
+  <text x="1122" y="587" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#065F46">AES-256-GCM open resp</text>
+  <text x="1122" y="605" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">Bind act + chl + status</text>
+  <text x="1122" y="623" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#334155">(Blocks Burp 401-&gt;200)</text>
+  <line x1="1122" y1="638" x2="1308" y2="638" stroke="#D1FAE5" stroke-width="1.5"/>
+  <text x="1122" y="657" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#475569">Watchdog: 600s idle</text>
+  <text x="1122" y="675" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" fill="#475569">Hook: pagehide / Lock</text>
+  <text x="1122" y="693" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" font-weight="600" fill="#B91C1C">-&gt; zeroize() back to S0</text>
+
+  <!-- S7 -> S8 (ping / list direct sealed 200) -->
+  <path d="M 758 498 L 1082 498 L 1082 574 L 1106 574" fill="none" stroke="#047857" stroke-width="2" marker-end="url(#arrow-green)"/>
+  <text x="934" y="491" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8" font-weight="600" fill="#047857">ping / list -&gt; Sealed HTTP 200 (resp_key)</text>
+
+  <!-- S10 -> S8 -->
+  <path d="M 1054 735 L 1082 735 L 1082 666 L 1106 666" fill="none" stroke="#047857" stroke-width="2" marker-end="url(#arrow-green)"/>
+  <text x="1084" y="752" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.2" font-weight="600" fill="#047857">Sealed 200</text>
+
+  <!-- S8 -> S3 (subsequent operator commands fetch fresh stateless ticket) -->
+  <path d="M 1320 574 L 1344 574 L 1344 74 L 924 74 L 924 184" fill="none" stroke="#0052FF" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow-blue)"/>
+  <rect x="970" y="64" width="250" height="19" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+  <text x="1095" y="77" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" fill="#1D4ED8">Next op: request fresh ticket (S8 -&gt; S3)</text>
+</svg>

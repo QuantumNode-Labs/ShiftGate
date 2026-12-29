@@ -53,69 +53,7 @@ Full binary layouts and length-prefixed `AAD` grammars are specified in [docs/WI
 
 ## Protocol State Machine & Cryptographic Flow (`S0 .. S10` + `SR`)
 
-```mermaid
-flowchart LR
-    subgraph WASM_Unlock ["Client WASM -- Vault Unlock"]
-        S0["S0: Locked Vault (Clean RAM, 0 routes exposed)"]
-        S1["S1: Keyfile .sgk Loaded in Memory"]
-        S2["S2: Argon2id + HKDF Unseal in WASM Linear Memory (Derive /__sgg_48hex/)"]
-    end
-
-    subgraph Daemon_Challenge ["Daemon -- Challenge"]
-        S3["S3: Stateless Challenge Ticket (TTL 20s, 32B CSPRNG + HMAC-SHA256, 0B RAM)"]
-    end
-
-    subgraph WASM_Seal ["Client WASM -- PQC Sealing"]
-        S4["S4: Hybrid X25519 + ML-KEM-1024 Envelope (resp_key) + Ed25519 + ML-DSA-87 Token"]
-    end
-
-    subgraph Daemon_Verify ["Daemon -- Verification"]
-        S5["S5: Pre-Auth & Signature Verify (CS-PQC+JWT Ed25519 + ML-DSA-87)"]
-        S6["S6: Constant-Time SHA-256 Binding + Post-Auth Anti-Replay"]
-        S7["S7: Hybrid Decapsulation (X25519 + ML-KEM-1024 + Canonical AAD)"]
-    end
-
-    subgraph Crypto_Reject ["Cryptographic Rejection"]
-        SR["SR: Rejection Gate (HTTP 401 / 422 / 503)"]
-    end
-
-    subgraph Daemon_Commit ["Daemon -- Write Authorization & Commit"]
-        S9["S9: Write Authorization + Detached ML-DSA-87 Record Verification"]
-        S10["S10: Atomic Commit (temp write + file fsync + rename + dir fsync)"]
-    end
-
-    subgraph Client_Session ["Client WASM -- Authenticated Session"]
-        S8["S8: Authenticated Session (Mutual AES-256-GCM Response Verified, 600s Watchdog)"]
-    end
-
-    S0 -->|"Select .sgk + passphrase"| S1
-    S1 -.->|"Invalid header (0 packets)"| S0
-    S1 -->|"Argon2id (19 MiB) + HKDF-SHA256"| S2
-    S2 -.->|"Invalid AEAD tag -> wipe RAM (0 packets)"| S0
-
-    S2 -->|"POST /__sgg_48hex/challenge (ping)"| S3
-    S3 -->|"challenge_ticket_hex + server_unix"| S4
-    S4 -->|"POST + X-CrypShift-Token"| S5
-
-    S5 -->|"Valid PQC signature"| S6
-    S6 -->|"Challenge consumed"| S7
-
-    S5 -.->|"Invalid signature or claims (401)"| SR
-    S6 -.->|"Digest mismatch or replay (401)"| SR
-    S7 -.->|"ML-KEM or AAD failure (401)"| SR
-    S9 -.->|"Invalid ID or record signature (422)"| SR
-
-    SR -.->|"Handshake failure -> zeroize"| S0
-    SR -.->|"Session open -> request fresh challenge"| S8
-
-    S7 -->|"ping -> Sealed HTTP 200 (resp_key)"| S8
-    S7 -->|"upsert or delete"| S9
-    S9 -->|"Valid canonical signature"| S10
-    S10 -->|"Sealed HTTP 200 (resp_key)"| S8
-
-    S8 -->|"POST /__sgg_48hex/challenge (list / upsert / delete)"| S3
-    S8 -.->|"Zeroize & Lock (600s idle or pagehide)"| S0
-```
+![ShiftGate Protocol State Machine](docs/shiftgate-flow.svg)
 
 | State | Execution Boundary | Operation & Security Transition |
 | :--- | :--- | :--- |
