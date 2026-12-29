@@ -270,7 +270,7 @@ export default function App() {
       <div className="min-h-screen flex flex-col justify-between bg-[#F5F6F8] px-4 py-10">
         <header className="max-w-5xl w-full mx-auto flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-2.5 h-2.5 rounded-full bg-[#0052FF]" />
+            <div className="w-2.5 h-2.5 rounded-full bg-[#0891B2]" />
             <span className="font-semibold tracking-tight text-sm text-[#0A0B0D]">
               ShiftGate
             </span>
@@ -285,7 +285,7 @@ export default function App() {
 
         <main className="max-w-md w-full mx-auto my-12">
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 shadow-[0_1px_3px_rgba(10,11,13,0.04)]">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-[#0052FF] font-medium mb-2">
+            <p className="font-mono text-[11px] uppercase tracking-wider text-[#0891B2] font-medium mb-2">
               Local WASM Custody Gate
             </p>
             <h1 className="text-xl font-semibold tracking-tight text-[#0A0B0D] mb-2">
@@ -306,7 +306,7 @@ export default function App() {
                   <span className="text-xs font-mono text-[#32353D] truncate">
                     {keyfileName || 'Select shiftgate-<operator>.sgk...'}
                   </span>
-                  <span className="text-xs font-medium text-[#0052FF] ml-3 shrink-0">
+                  <span className="text-xs font-medium text-[#0891B2] ml-3 shrink-0">
                     Browse
                   </span>
                   <input
@@ -332,7 +332,7 @@ export default function App() {
                   value={passphrase}
                   onChange={(e) => setPassphrase(e.target.value)}
                   placeholder="Enter Argon2id unsealing passphrase"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D8DCE3] rounded-lg focus:outline-none focus:border-[#0052FF] focus:ring-2 focus:ring-[#0052FF]/15"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D8DCE3] rounded-lg focus:outline-none focus:border-[#0891B2] focus:ring-2 focus:ring-[#0891B2]/15"
                 />
               </div>
 
@@ -345,7 +345,7 @@ export default function App() {
               <button
                 type="submit"
                 disabled={authBusy}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#0052FF] hover:bg-[#0045D8] disabled:opacity-60 text-white text-sm font-medium transition-colors cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-lg bg-[#0891B2] hover:bg-[#0E7490] disabled:opacity-60 text-white text-sm font-medium transition-colors cursor-pointer"
               >
                 {authBusy ? 'Unsealing in WASM (Argon2id)...' : 'Unlock & Verify PoP Session'}
               </button>
@@ -449,7 +449,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowComposer((s) => !s)}
-            className="px-4 py-2 rounded-lg bg-[#0052FF] hover:bg-[#0045D8] text-white text-xs font-medium transition-colors cursor-pointer"
+            className="px-4 py-2 rounded-lg bg-[#0891B2] hover:bg-[#0E7490] text-white text-xs font-medium transition-colors cursor-pointer"
           >
             {showComposer ? 'Close Composer' : '+ New Signed Record'}
           </button>
@@ -472,7 +472,7 @@ export default function App() {
                   value={draftId}
                   onChange={(e) => setDraftId(e.target.value.toLowerCase())}
                   placeholder="prod-root-rotation-2026"
-                  className="w-full px-3 py-2 text-xs font-mono border border-[#D8DCE3] rounded-lg focus:outline-none focus:border-[#0052FF]"
+                  className="w-full px-3 py-2 text-xs font-mono border border-[#D8DCE3] rounded-lg focus:outline-none focus:border-[#0891B2]"
                 />
               </div>
               <div>
@@ -483,7 +483,7 @@ export default function App() {
                   value={draftTitle}
                   onChange={(e) => setDraftTitle(e.target.value)}
                   placeholder="Q4 Root Key Ceremony Attestation"
-                  className="w-full px-3 py-2 text-xs border border-[#D8DCE3] rounded-lg focus:outline-none focus:border-[#0052FF]"
+                  className="w-full px-3 py-2 text-xs border border-[#D8DCE3] rounded-lg focus:outline-none focus:border-[#0891B2]"
                 />
               </div>
               <div>
@@ -491,7 +491,7 @@ export default function App() {
                 <select
                   value={draftClass}
                   onChange={(e) => setDraftClass(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-white border border-[#D8DCE3] rounded-lg focus:outline-none focus:border-[#0052FF]"
+                  className="w-full px-3 py-2 text-xs bg-white border border-[#D8DCE3] rounded-lg focus:outline-none focus:border-[#0891B2]"
                 >
                   <option value="RESTRICTED">RESTRICTED</option>
                   <option value="INTERNAL">INTERNAL</option>
@@ -510,7 +510,7 @@ export default function App() {
                 value={draftContent}
                 onChange={(e) => setDraftContent(e.target.value)}
                 placeholder="Enter policy directive, key ceremony digest, or configuration state to sign with Ed25519 + ML-DSA-87..."
-                className="w-full px-3 py-2 text-xs font-mono border border-[#D8DCE3] rounded-lg focus:outline-none focus:border-[#0052FF]"
+                className="w-full px-3 py-2 text-xs font-mono border border-[#D8DCE3] rounded-lg focus:outline-none focus:border-[#0891B2]"
               />
             </div>
 
@@ -525,7 +525,7 @@ export default function App() {
               <button
                 type="submit"
                 disabled={actionBusy}
-                className="px-4 py-2 text-xs font-medium bg-[#0052FF] hover:bg-[#0045D8] disabled:opacity-60 text-white rounded-lg cursor-pointer"
+                className="px-4 py-2 text-xs font-medium bg-[#0891B2] hover:bg-[#0E7490] disabled:opacity-60 text-white rounded-lg cursor-pointer"
               >
                 {actionBusy ? 'Signing & Sealing in WASM...' : 'Sign (ML-DSA-87) & Seal to Daemon'}
               </button>
@@ -553,7 +553,7 @@ export default function App() {
                       key={rec.id}
                       onClick={() => setSelectedId(rec.id)}
                       className={`px-4 py-3.5 cursor-pointer transition-colors ${
-                        active ? 'bg-[#F0F5FF]' : 'hover:bg-[#F8FAFC]'
+                        active ? 'bg-[#ECFEFF]' : 'hover:bg-[#F8FAFC]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -637,7 +637,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleLocalVerify}
-                      className="px-2.5 py-1 rounded bg-[#0052FF] hover:bg-[#0045D8] text-white text-[11px] font-medium cursor-pointer"
+                      className="px-2.5 py-1 rounded bg-[#0891B2] hover:bg-[#0E7490] text-white text-[11px] font-medium cursor-pointer"
                     >
                       Re-Verify in Browser WASM
                     </button>

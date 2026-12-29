@@ -3,7 +3,7 @@
 [![CI & Security Verification](https://github.com/QuantumNode-Labs/ShiftGate/actions/workflows/ci.yml/badge.svg)](https://github.com/QuantumNode-Labs/ShiftGate/actions/workflows/ci.yml)
 [![CrypShift Engine](https://img.shields.io/crates/v/crypshift-policy.svg?label=crypshift-policy)](https://crates.io/crates/crypshift-policy)
 [![Rust Safety](https://img.shields.io/badge/unsafe-forbidden-success.svg)](crates/shiftgate-protocol/src/lib.rs)
-[![NIST Level](https://img.shields.io/badge/policy-NIST%20Category%205%20Hybrid-0052FF.svg)](docs/THREAT_MODEL.md)
+[![NIST Level](https://img.shields.io/badge/policy-NIST%20Category%205%20Hybrid-0891B2.svg)](docs/THREAT_MODEL.md)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-APACHE)
 
 **Post-Quantum Proof-of-Possession (`PQC-PoP`) & Bidirectional Sealed-Transport Administrative Gateway** (`MIT OR Apache-2.0`) engineered in memory-safe Rust (`#![forbid(unsafe_code)]`) and zeroizing WebAssembly on top of [`crypshift-core`](https://crates.io/crates/crypshift-core) and [`crypshift-policy`](https://crates.io/crates/crypshift-policy) `v0.2.1`.
