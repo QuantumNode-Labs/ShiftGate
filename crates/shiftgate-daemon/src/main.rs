@@ -83,7 +83,7 @@ fn unix_now() -> Result<u64, &'static str> {
         .map_err(|_| "system clock before unix epoch")
 }
 
-fn emit_siem_event(
+fn emit_audit_event(
     event: &'static str,
     severity: &'static str,
     srcip: Option<&str>,
@@ -102,7 +102,7 @@ fn emit_siem_event(
         "severity": severity,
         "srcip": srcip.unwrap_or("unknown"),
     });
-    eprintln!("SG_SIEM_EVENT {line}");
+    eprintln!("SG_AUDIT_EVENT {line}");
 }
 
 fn sanitize_ip(raw: &str) -> Option<String> {
@@ -375,7 +375,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
         .map(|c| c.to_ascii_lowercase().starts_with("application/octet-stream"))
         .unwrap_or(false);
     if !is_octet || req.body.is_empty() {
-        emit_siem_event(
+        emit_audit_event(
             "unencrypted_probe",
             "medium",
             srcip,
@@ -389,7 +389,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
     }
 
     let Some(ref raw_token) = req.token_header else {
-        emit_siem_event(
+        emit_audit_event(
             "auth_missing_token",
             "high",
             srcip,
@@ -410,7 +410,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
         || raw_token.as_bytes().iter().filter(|&&b| b == b'.').count() != 2
     {
-        emit_siem_event(
+        emit_audit_event(
             "auth_suite_floor_violation",
             "critical",
             srcip,
@@ -446,7 +446,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
     {
         Ok(v) => v,
         Err(_) => {
-            emit_siem_event(
+            emit_audit_event(
                 "auth_pqc_signature_failed",
                 "critical",
                 srcip,
@@ -464,7 +464,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
         || verified.header.typ != "CS-PQC+JWT"
         || verified.header.alg != "ed25519-mldsa87"
     {
-        emit_siem_event(
+        emit_audit_event(
             "auth_downgraded_suite_rejected",
             "critical",
             srcip,
@@ -502,7 +502,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
     };
     let actual_env_digest = sha256_bytes(&req.body);
     if claimed_env_digest.len() != 32 || !bool::from(actual_env_digest.ct_eq(&claimed_env_digest)) {
-        emit_siem_event(
+        emit_audit_event(
             "auth_envelope_digest_mismatch",
             "critical",
             srcip,
@@ -527,7 +527,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
     ) {
         Ok(pair) => pair,
         Err(_) => {
-            emit_siem_event(
+            emit_audit_event(
                 "auth_challenge_invalid_or_expired",
                 "high",
                 srcip,
@@ -547,7 +547,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
             return;
         };
         if cache.try_mark_spent(nonce, issued_unix, now).is_err() {
-            emit_siem_event(
+            emit_audit_event(
                 "auth_challenge_replay_blocked",
                 "critical",
                 srcip,
@@ -578,7 +578,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
     {
         Ok(pt) => pt,
         Err(_) => {
-            emit_siem_event(
+            emit_audit_event(
                 "auth_kem_decapsulation_failed",
                 "critical",
                 srcip,
@@ -616,7 +616,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
     // 6. Execute authenticated command & return mutually authenticated AES-256-GCM response!
     match inner_req.command {
         VaultCommand::Ping => {
-            emit_siem_event(
+            emit_audit_event(
                 "auth_ping_ok",
                 "info",
                 srcip,
@@ -719,7 +719,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                 return;
             }
             if let Err(e) = verify_signed_vault_record(&state.engine, &trust_bundle, &record) {
-                emit_siem_event(
+                emit_audit_event(
                     "record_signature_rejected",
                     "high",
                     srcip,
@@ -775,7 +775,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                 );
                 return;
             }
-            emit_siem_event(
+            emit_audit_event(
                 "record_upserted",
                 "notice",
                 srcip,
@@ -829,7 +829,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                 let _ = fs::remove_file(&dst);
                 fsync_dir(&state.records_dir);
             }
-            emit_siem_event(
+            emit_audit_event(
                 "record_deleted",
                 "notice",
                 srcip,

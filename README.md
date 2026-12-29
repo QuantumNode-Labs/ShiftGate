@@ -68,7 +68,7 @@ Full binary layouts and length-prefixed `AAD` grammars are specified in [docs/WI
 | **`S8`** | Browser + WASM | **Authenticated Session**: Decrypts and authenticates the daemon's `AES-256-GCM(resp_key)` response bound to HTTP status. Enforces `600s` inactivity timer + `pagehide` instant zeroization back to `S0`. |
 | **`S9`** | Unix-Socket Daemon | **Write Authorization**: Enforces `record.operator_kid == authed_kid`, `+/- 300s` clock window, `SHA-256(content)`, and detached `Ed25519 + ML-DSA-87` record signature. Failure -> `SR` (`422`). |
 | **`S10`** | Unix-Socket Daemon | **Crash-Safe Atomic Commit**: Writes `.tmp.*` (`0640`), calls `file.sync_all()`, atomically `rename()`s, calls `parent_dir.sync_all()`, and seals HTTP `200` response under `resp_key` -> `S8`. |
-| **`SR`** | Gateway / Client | **Cryptographic Rejection Gate**: Emits structured `SG_SIEM_EVENT` alert; initial handshake failure triggers immediate client `zeroize()` (`-> S0`), while mid-session errors preserve session (`-> S8`) requiring a fresh challenge. |
+| **`SR`** | Gateway / Client | **Cryptographic Rejection Gate**: Emits structured `SG_AUDIT_EVENT` JSON log; initial handshake failure triggers immediate client `zeroize()` (`-> S0`), while mid-session errors preserve session (`-> S8`) requiring a fresh challenge. |
 
 ---
 
@@ -170,15 +170,15 @@ try {
 
 ---
 
-## Production Hardening & SIEM Telemetry
+## Production Hardening & Structured Audit Logging
 
 1. **`systemd LoadCredential` Custody ([deploy/systemd/shiftgate-daemon.service](deploy/systemd/shiftgate-daemon.service)):**
    - Mounts `server-kem.kek` and `challenge-hmac.secret` via `LoadCredential` into an isolated kernel `tmpfs` (`$CREDENTIALS_DIRECTORY`) inaccessible to other services and separated from `/etc/shiftgate/server/server-kem.csks`.
    - Enforces `RestrictAddressFamilies=AF_UNIX`, `ProtectSystem=strict`, `NoNewPrivileges=true`, and `MemoryDenyWriteExecute=true`.
 2. **Zero-Log Nginx Capability Routing:**
    - `shiftgate-keygen` generates `nginx-shiftgate.conf` with `access_log off`, `log_not_found off`, `proxy_pass_request_headers off`, and Unix-socket forwarding (`http://unix:/run/shiftgate/api.sock:/`). Set `large_client_header_buffers 4 16k;` in `http {}` to accommodate `~6.5 KB` hybrid `ML-DSA-87` headers.
-3. **Wazuh SIEM Integration ([deploy/wazuh/shiftgate_siem_rules.xml](deploy/wazuh/shiftgate_siem_rules.xml)):**
-   - PCRE2 decoder and correlation rules (`100700-100707`) parse structured `SG_SIEM_EVENT` logs for unencrypted probes, PQC signature failures, envelope digest mismatches, post-auth replay attempts, and burst active-response blocking.
+3. **Structured JSON Audit Logging (`stderr` / `journald`):**
+   - `shiftgate-daemon` emits single-line deterministic `SG_AUDIT_EVENT` JSON records for unencrypted probes, PQC signature failures, envelope digest mismatches, and post-auth replay attempts, compatible with any standard log collector.
 
 ---
 
@@ -204,14 +204,14 @@ node scripts/verify_e2e.mjs
 | :--- | :--- |
 | [`crates/shiftgate-protocol`](crates/shiftgate-protocol) | Canonical length-prefixed framing, stateless `HMAC-SHA256` tickets, `Argon2id` `.sgk` v2 keyfiles, mutual `AES-256-GCM` response sealing, and atomic file+dir `fsync` |
 | [`crates/shiftgate-keygen`](crates/shiftgate-keygen) | Operator & gateway lifecycle CLI (`init`, `add-operator`, `revoke-key`, `rotate-gateway`, `inspect`) |
-| [`crates/shiftgate-daemon`](crates/shiftgate-daemon) | Zero-TCP Unix-socket PQC verification & signed-record daemon (`systemd LoadCredential` + `SG_SIEM_EVENT`) |
+| [`crates/shiftgate-daemon`](crates/shiftgate-daemon) | Zero-TCP Unix-socket PQC verification & signed-record daemon (`systemd LoadCredential` + `SG_AUDIT_EVENT`) |
 | [`crates/shiftgate-wasm`](crates/shiftgate-wasm) | Zeroizing WebAssembly client session (`WasmShiftGateSession`) & browser detached verifier |
 | [`crates/shiftgate-fuzz`](crates/shiftgate-fuzz) | Structure-aware cryptographic, parser, and multi-threaded Unix-socket fuzzer (`510,025` cases) |
 | [`web/`](web) | Reusable TypeScript SDK (`src/shiftgateClient.ts`) & Institutional Operator Console (`src/App.tsx`) |
 | [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | Adversarial model, security guarantees, and explicit out-of-scope boundaries |
 | [`docs/WIRE_SPECIFICATION.md`](docs/WIRE_SPECIFICATION.md) | Domain separators, binary ticket/response byte offsets, `.sgk` v2 schema, and canonical `AAD` grammar |
 | [`examples/polyglot_verifiers/`](examples/polyglot_verifiers) | Cross-language backend verification reference for Node.js, Python, and Go (`CrypShift v0.2.1+`) |
-| [`deploy/`](deploy) | Hardened `systemd` service unit (`LoadCredential`) & Wazuh SIEM decoder/rules (`100700-100707`) |
+| [`deploy/`](deploy) | Hardened `systemd` service unit (`LoadCredential`, `RestrictAddressFamilies=AF_UNIX`) |
 | [`scripts/build_wasm.py`](scripts/build_wasm.py) | Reproducible WASM builder + Custom Section (`name`, `producers`) & host-path OPSEC scrubber |
 | [`scripts/verify_e2e.mjs`](scripts/verify_e2e.mjs) | Automated E2E integration & anti-MITM verification suite |
 

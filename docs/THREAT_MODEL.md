@@ -44,7 +44,7 @@ ShiftGate enforces `minimum_nist_level: 5` and `require_hybrid: true` in `CrypSh
 ### 2.3 Replay, Cross-Endpoint Substitution, and Delimiter Injection
 - **Threat**: Replaying a captured `(X-CrypShift-Token, body)` pair within its 20s TTL, re-routing a signed `/ping` request to `/delete`, impersonating another active operator's `KeyId` on `/upsert`, or injecting delimiter characters into fields to collide `AAD`.
 - **Mitigation**:
-  - `SpentNonceFilter` atomically marks each authenticated 32-byte challenge nonce as spent for its full validity window (`TTL + skew + 5s`), immediately rejecting replays with HTTP `401` (`SG_SIEM_EVENT: auth_challenge_replay_blocked`).
+  - `SpentNonceFilter` atomically marks each authenticated 32-byte challenge nonce as spent for its full validity window (`TTL + skew + 5s`), immediately rejecting replays with HTTP `401` (`SG_AUDIT_EVENT: auth_challenge_replay_blocked`).
   - Both `claims.act` and length-prefixed `AAD` (`key:<u32_be_len>:bytes\n`) bind the exact route action, raw 72-byte challenge ticket, and 64-bit `iat` without separator ambiguity.
   - `VaultCommand::Upsert` requires `record.operator_kid == authed_kid` and enforces a `+/- 300s` timestamp window.
 
