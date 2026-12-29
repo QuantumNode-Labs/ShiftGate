@@ -41,7 +41,7 @@ ShiftGate pins `minimum_nist_level: 5` and `require_hybrid: true` in `CrypShift`
 | Protocol Layer | Algorithm / Construction | Standard / Floor | Key / Artifact Size |
 | :--- | :--- | :--- | :--- |
 | **Keyfile KDF** | `Argon2id` (`19,456 KiB`, `t=2`, `p=1`) + `HKDF-SHA256` | RFC 9106 / RFC 5869 | `32 B` salt -> `2 x 32 B` subkeys |
-| **Capability Route** | `SHA-256("SG-CAPABILITY-GATEWAY-V1:" \|\| seed)[0..24]` | FIPS 180-4 | `192-bit` path (`/__sgg_<48hex>/`) |
+| **Capability Route** | `SHA-256("SG-API-GATEWAY-V1:" \|\| seed)[0..24]` | FIPS 180-4 | `192-bit` path (`/__sgg_<48hex>/`) |
 | **Stateless Ticket** | `nonce_32B \|\| issued_u64_be \|\| HMAC-SHA256` | RFC 2104 | `72 B` (`144` hex chars, `20s` TTL) |
 | **PoP Signature** | `ed25519-mldsa87` (`CS-PQC+JWT` + detached records) | RFC 8032 + FIPS 204 Cat-5 | `2,624 B` PK / `4,691 B` signature |
 | **Request Envelope** | `x25519-mlkem1024` + `aes-256-gcm` | RFC 7748 + FIPS 203 Cat-5 | `1,600 B` PK / `1,600 B` KEM CT |

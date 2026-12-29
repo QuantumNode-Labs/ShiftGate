@@ -4,7 +4,7 @@ use crypshift_core::{backends::rustcrypto::RustCryptoBackend, SecretBytes};
 use crypshift_policy::{encode_base64, KemKeySet, PublicTrustBundle, SigningKeySet};
 use shiftgate_protocol::{
     atomic_write_with_dir_fsync, build_nist_cat5_hybrid_engine, derive_gateway_prefix,
-    seal_operator_keyfile,
+    hex_decode_canonical_lower, seal_operator_keyfile, validate_unix_socket_path,
 };
 use std::env;
 use std::fs;
@@ -14,8 +14,8 @@ use zeroize::Zeroizing;
 
 fn generate_passphrase() -> Result<Zeroizing<String>, String> {
     let mut raw = Zeroizing::new([0u8; 27]);
-    getrandom::getrandom(&mut *raw).map_err(|_| "csprng failure".to_owned())?;
-    Ok(Zeroizing::new(encode_base64(&*raw)))
+    getrandom::getrandom(raw.as_mut_slice()).map_err(|_| "csprng failure".to_owned())?;
+    Ok(Zeroizing::new(encode_base64(raw.as_slice())))
 }
 
 fn sanitize_label(raw: &str) -> Result<String, String> {
@@ -32,8 +32,9 @@ fn sanitize_label(raw: &str) -> Result<String, String> {
     Ok(s)
 }
 
-fn render_nginx_snippet(gateway_prefix: &str, socket_path: &str) -> String {
-    format!(
+fn render_nginx_snippet(gateway_prefix: &str, socket_path: &str) -> Result<String, String> {
+    let clean_sock = validate_unix_socket_path(socket_path).map_err(|e| e.to_owned())?;
+    Ok(format!(
         r#"# ShiftGate Auto-Generated Nginx Capability Gateway Snippet
 # Note: Add `large_client_header_buffers 4 16k;` inside your `http {{ ... }}` block
 # so hybrid Ed25519 + ML-DSA-87 CS-PQC+JWT headers (~6.5 KB) are never truncated.
@@ -58,16 +59,20 @@ location ^~ {gateway_prefix} {{
     proxy_connect_timeout 3s;
     proxy_send_timeout 15s;
     proxy_read_timeout 15s;
-    proxy_pass http://unix:{socket_path}:/;
+    proxy_pass http://unix:{clean_sock}:/;
 }}
 "#
-    )
+    ))
 }
 
 fn parse_flag(args: &[String], flag: &str) -> Option<String> {
     args.windows(2)
         .find(|w| w[0] == flag)
         .map(|w| w[1].clone())
+}
+
+fn has_switch(args: &[String], switch: &str) -> bool {
+    args.iter().any(|a| a == switch)
 }
 
 fn ensure_dir_0700(p: &Path) -> Result<(), String> {
@@ -93,6 +98,8 @@ fn load_server_kem_meta(server_dir: &Path, creds_dir: &Path) -> Result<(String, 
     Ok((kid.to_hex(), pk))
 }
 
+type MintedOperatorBundle = (String, serde_json::Value, serde_json::Value, PathBuf);
+
 fn mint_operator_bundle(
     label: &str,
     server_kem_kid: &str,
@@ -100,7 +107,16 @@ fn mint_operator_bundle(
     gateway_seed: &[u8; 32],
     operators_dir: &Path,
     passphrase_override: Option<String>,
-) -> Result<(String, serde_json::Value, serde_json::Value, PathBuf), String> {
+) -> Result<MintedOperatorBundle, String> {
+    let op_folder = operators_dir.join(label);
+    let sgk_path = op_folder.join(format!("shiftgate-{label}.sgk"));
+    if sgk_path.exists() {
+        return Err(format!(
+            "operator '{label}' already has an active keyfile at {}; choose a distinct operator label",
+            sgk_path.display()
+        ));
+    }
+
     let engine = build_nist_cat5_hybrid_engine()?;
     let mut sks = SigningKeySet::new();
     let op_kid = sks
@@ -134,9 +150,7 @@ fn mint_operator_bundle(
         pass.as_bytes(),
     )?;
 
-    let op_folder = operators_dir.join(label);
     ensure_dir_0700(&op_folder)?;
-    let sgk_path = op_folder.join(format!("shiftgate-{label}.sgk"));
     let pass_path = op_folder.join("PASSPHRASE.txt");
 
     atomic_write_with_dir_fsync(&sgk_path, sgk_json.as_bytes(), 0o600)?;
@@ -155,17 +169,28 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
         parse_flag(args, "--server-dir").unwrap_or_else(|| "./.demo-vault/server".to_owned()),
     );
     let creds_dir = PathBuf::from(
-        parse_flag(args, "--credentials-dir").unwrap_or_else(|| "./.demo-vault/credentials".to_owned()),
+        parse_flag(args, "--credentials-dir")
+            .unwrap_or_else(|| "./.demo-vault/credentials".to_owned()),
     );
     let operators_dir = PathBuf::from(
-        parse_flag(args, "--operators-dir").unwrap_or_else(|| "./.demo-vault/operators".to_owned()),
+        parse_flag(args, "--operators-dir")
+            .unwrap_or_else(|| "./.demo-vault/operators".to_owned()),
     );
     let label = sanitize_label(
         &parse_flag(args, "--operator").unwrap_or_else(|| "admin".to_owned()),
     )?;
     let socket_path = parse_flag(args, "--socket-path")
         .unwrap_or_else(|| "/run/shiftgate/api.sock".to_owned());
+    let _ = validate_unix_socket_path(&socket_path).map_err(|e| e.to_owned())?;
+    let force = has_switch(args, "--force");
     let pass_override = env::var("SHIFTGATE_PASSPHRASE").ok();
+
+    if server_dir.join("server-kem.csks").exists() && !force {
+        return Err(format!(
+            "vault already initialized at {}; pass --force to overwrite",
+            server_dir.display()
+        ));
+    }
 
     fs::create_dir_all(&server_dir).map_err(|e| e.to_string())?;
     ensure_dir_0700(&creds_dir)?;
@@ -181,23 +206,27 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
     let mut raw_kek = Zeroizing::new([0u8; 32]);
     let mut challenge_secret = Zeroizing::new([0u8; 32]);
     let mut gateway_seed = Zeroizing::new([0u8; 32]);
-    getrandom::getrandom(&mut *raw_kek).map_err(|_| "csprng failure".to_owned())?;
-    getrandom::getrandom(&mut *challenge_secret).map_err(|_| "csprng failure".to_owned())?;
-    getrandom::getrandom(&mut *gateway_seed).map_err(|_| "csprng failure".to_owned())?;
+    getrandom::getrandom(raw_kek.as_mut_slice()).map_err(|_| "csprng failure".to_owned())?;
+    getrandom::getrandom(challenge_secret.as_mut_slice())
+        .map_err(|_| "csprng failure".to_owned())?;
+    getrandom::getrandom(gateway_seed.as_mut_slice()).map_err(|_| "csprng failure".to_owned())?;
 
-    let kek = SecretBytes::<32>::try_from_slice(&*raw_kek, "server_kem_kek")
+    let kek = SecretBytes::<32>::try_from_slice(raw_kek.as_slice(), "server_kem_kek")
         .map_err(|e| e.to_string())?;
     let rc = RustCryptoBackend::new();
     let sealed_kks = kks.to_sealed_bytes(&kek, &rc).map_err(|e| e.to_string())?;
 
-    // Separate KEK & secrets into credentials_dir (ready for systemd LoadCredential!)
-    atomic_write_with_dir_fsync(&creds_dir.join("server-kem.kek"), &*raw_kek, 0o400)?;
+    atomic_write_with_dir_fsync(&creds_dir.join("server-kem.kek"), raw_kek.as_slice(), 0o400)?;
     atomic_write_with_dir_fsync(
         &creds_dir.join("challenge-hmac.secret"),
-        &*challenge_secret,
+        challenge_secret.as_slice(),
         0o400,
     )?;
-    atomic_write_with_dir_fsync(&creds_dir.join("gateway.seed"), &*gateway_seed, 0o400)?;
+    atomic_write_with_dir_fsync(
+        &creds_dir.join("gateway.seed"),
+        gateway_seed.as_slice(),
+        0o400,
+    )?;
     atomic_write_with_dir_fsync(&server_dir.join("server-kem.csks"), &sealed_kks, 0o600)?;
 
     let (op_kid, tb_doc, _key_entry, sgk_path) = mint_operator_bundle(
@@ -210,12 +239,11 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
     )?;
 
     let tb_str = serde_json::to_string_pretty(&tb_doc).map_err(|e| e.to_string())?;
-    // Verify CrypShift parses the generated bundle cleanly
     PublicTrustBundle::from_json_str(&tb_str).map_err(|e| e.to_string())?;
     atomic_write_with_dir_fsync(&server_dir.join("trust-bundle.json"), tb_str.as_bytes(), 0o644)?;
 
     let gw_prefix = derive_gateway_prefix(&gateway_seed);
-    let nginx_conf = render_nginx_snippet(&gw_prefix, &socket_path);
+    let nginx_conf = render_nginx_snippet(&gw_prefix, &socket_path)?;
     atomic_write_with_dir_fsync(
         &server_dir.join("nginx-shiftgate.conf"),
         nginx_conf.as_bytes(),
@@ -238,10 +266,12 @@ fn cmd_add_operator(args: &[String]) -> Result<(), String> {
         parse_flag(args, "--server-dir").unwrap_or_else(|| "./.demo-vault/server".to_owned()),
     );
     let creds_dir = PathBuf::from(
-        parse_flag(args, "--credentials-dir").unwrap_or_else(|| "./.demo-vault/credentials".to_owned()),
+        parse_flag(args, "--credentials-dir")
+            .unwrap_or_else(|| "./.demo-vault/credentials".to_owned()),
     );
     let operators_dir = PathBuf::from(
-        parse_flag(args, "--operators-dir").unwrap_or_else(|| "./.demo-vault/operators".to_owned()),
+        parse_flag(args, "--operators-dir")
+            .unwrap_or_else(|| "./.demo-vault/operators".to_owned()),
     );
     let raw_label =
         parse_flag(args, "--operator").ok_or_else(|| "--operator <label> is required".to_owned())?;
@@ -298,6 +328,8 @@ fn cmd_revoke_key(args: &[String]) -> Result<(), String> {
         .ok_or_else(|| "--key-id <16-hex> is required".to_owned())?
         .trim()
         .to_ascii_lowercase();
+    let _ = hex_decode_canonical_lower(&target_kid, 8)
+        .map_err(|_| "--key-id must be exactly 16 hexadecimal characters".to_owned())?;
 
     let tb_path = server_dir.join("trust-bundle.json");
     let existing_str =
@@ -342,19 +374,19 @@ fn cmd_rotate_gateway(args: &[String]) -> Result<(), String> {
         parse_flag(args, "--server-dir").unwrap_or_else(|| "./.demo-vault/server".to_owned()),
     );
     let creds_dir = PathBuf::from(
-        parse_flag(args, "--credentials-dir").unwrap_or_else(|| "./.demo-vault/credentials".to_owned()),
+        parse_flag(args, "--credentials-dir")
+            .unwrap_or_else(|| "./.demo-vault/credentials".to_owned()),
     );
     let socket_path = parse_flag(args, "--socket-path")
         .unwrap_or_else(|| "/run/shiftgate/api.sock".to_owned());
+    let _ = validate_unix_socket_path(&socket_path).map_err(|e| e.to_owned())?;
 
     let mut new_seed = Zeroizing::new([0u8; 32]);
-    getrandom::getrandom(&mut *new_seed).map_err(|_| "csprng failure".to_owned())?;
-    fs::set_permissions(creds_dir.join("gateway.seed"), fs::Permissions::from_mode(0o600))
-        .unwrap_or(());
-    atomic_write_with_dir_fsync(&creds_dir.join("gateway.seed"), &*new_seed, 0o400)?;
+    getrandom::getrandom(new_seed.as_mut_slice()).map_err(|_| "csprng failure".to_owned())?;
+    atomic_write_with_dir_fsync(&creds_dir.join("gateway.seed"), new_seed.as_slice(), 0o400)?;
 
     let new_prefix = derive_gateway_prefix(&new_seed);
-    let nginx_conf = render_nginx_snippet(&new_prefix, &socket_path);
+    let nginx_conf = render_nginx_snippet(&new_prefix, &socket_path)?;
     atomic_write_with_dir_fsync(
         &server_dir.join("nginx-shiftgate.conf"),
         nginx_conf.as_bytes(),
@@ -407,5 +439,70 @@ fn main() -> Result<(), String> {
             print_usage();
             Err(format!("unknown subcommand '{}'", args[1]))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nginx_socket_path_sanitization_blocks_directive_injection() {
+        assert!(render_nginx_snippet("/__sgg_0123/", "/run/shiftgate/api.sock").is_ok());
+        assert!(
+            render_nginx_snippet("/__sgg_0123/", "/run/sg.sock:/;\nallow all;\n}").is_err(),
+            "Nginx directive injection must be rejected"
+        );
+        assert!(render_nginx_snippet("/__sgg_0123/", "../relative.sock").is_err());
+        assert!(render_nginx_snippet("/__sgg_0123/", &format!("/{}", "a".repeat(120))).is_err());
+    }
+
+    #[test]
+    fn keygen_blocks_accidental_vault_and_duplicate_operator_overwrite() {
+        let tmp = env::temp_dir().join(format!("shiftgate-keygen-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let sdir = tmp.join("server");
+        let cdir = tmp.join("creds");
+        let odir = tmp.join("ops");
+
+        cmd_init(&[
+            "--server-dir".to_owned(),
+            sdir.to_str().unwrap().to_owned(),
+            "--credentials-dir".to_owned(),
+            cdir.to_str().unwrap().to_owned(),
+            "--operators-dir".to_owned(),
+            odir.to_str().unwrap().to_owned(),
+            "--operator".to_owned(),
+            "alice".to_owned(),
+        ])
+        .expect("initial init");
+
+        // Second init without --force must be rejected
+        assert!(cmd_init(&[
+            "--server-dir".to_owned(),
+            sdir.to_str().unwrap().to_owned(),
+            "--credentials-dir".to_owned(),
+            cdir.to_str().unwrap().to_owned(),
+            "--operators-dir".to_owned(),
+            odir.to_str().unwrap().to_owned(),
+            "--operator".to_owned(),
+            "alice".to_owned(),
+        ])
+        .is_err());
+
+        // Duplicate operator label must be rejected so alice's existing keyfile is not overwritten
+        assert!(cmd_add_operator(&[
+            "--server-dir".to_owned(),
+            sdir.to_str().unwrap().to_owned(),
+            "--credentials-dir".to_owned(),
+            cdir.to_str().unwrap().to_owned(),
+            "--operators-dir".to_owned(),
+            odir.to_str().unwrap().to_owned(),
+            "--operator".to_owned(),
+            "alice".to_owned(),
+        ])
+        .is_err());
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

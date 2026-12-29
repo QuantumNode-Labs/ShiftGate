@@ -6,17 +6,19 @@ use crypshift_core::{
 use crypshift_policy::{KemKeySet, PolicyEngine, PublicTrustBundle, TokenValidationOptions};
 use shiftgate_protocol::{
     atomic_write_with_dir_fsync, build_canonical_request_aad, build_nist_cat5_hybrid_engine,
-    hex_decode, hex_encode, issue_stateless_challenge_ticket, seal_authenticated_response,
-    sha256_bytes, validate_record_id, verify_signed_vault_record,
-    verify_stateless_challenge_ticket, AuthTokenClaims, ChallengeHttpResponse, SealedRequestInner,
-    SignedVaultRecord, VaultCommand, VaultHttpResponse, CHALLENGE_TTL_SECS, CLOCK_SKEW_SECS,
+    hex_decode_canonical_lower, hex_encode, issue_stateless_challenge_ticket,
+    seal_authenticated_response, sha256_bytes, validate_record_id, validate_unix_socket_path,
+    verify_signed_vault_record, verify_stateless_challenge_ticket, AuthTokenClaims,
+    ChallengeHttpResponse, SealedRequestInner, SignedVaultRecord, VaultCommand,
+    VaultHttpResponse, CHALLENGE_TICKET_BYTES, CHALLENGE_TTL_SECS, CLOCK_SKEW_SECS,
     TOKEN_AUDIENCE, TOKEN_ISSUER,
 };
 use std::collections::HashMap;
 use std::env;
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::net::Shutdown;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -30,6 +32,7 @@ use zeroize::Zeroizing;
 
 const MAX_HEADER_BYTES: usize = 16 * 1024;
 const MAX_BODY_BYTES: usize = 512 * 1024;
+const MAX_CHALLENGE_BODY_BYTES: usize = 64;
 const MAX_CONCURRENT_CONNECTIONS: usize = 12;
 const MAX_SPENT_NONCES: usize = 4096;
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
@@ -48,7 +51,12 @@ impl SpentNonceFilter {
         }
     }
 
-    fn try_mark_spent(&mut self, nonce: [u8; 32], issued_unix: u64, now: u64) -> Result<(), &'static str> {
+    fn try_mark_spent(
+        &mut self,
+        nonce: [u8; 32],
+        issued_unix: u64,
+        now: u64,
+    ) -> Result<(), &'static str> {
         self.entries.retain(|_, &mut exp| exp > now);
         if self.entries.contains_key(&nonce) {
             return Err("replayed challenge ticket rejected");
@@ -107,13 +115,26 @@ fn emit_audit_event(
 
 fn sanitize_ip(raw: &str) -> Option<String> {
     let t = raw.trim();
-    if !t.is_empty() && t.len() <= 45 && t.bytes().all(|b| b.is_ascii_hexdigit() || b == b'.' || b == b':') {
+    if !t.is_empty()
+        && t.len() <= 45
+        && t.bytes()
+            .all(|b| b.is_ascii_hexdigit() || b == b'.' || b == b':')
+    {
         Some(t.to_owned())
     } else {
         None
     }
 }
 
+fn has_media_type(ct: Option<&str>, expected_media: &str) -> bool {
+    let Some(raw) = ct else {
+        return false;
+    };
+    let media = raw.split(';').next().unwrap_or("").trim();
+    media.eq_ignore_ascii_case(expected_media)
+}
+
+#[derive(Debug)]
 struct ParsedHttp {
     method: String,
     path: String,
@@ -135,11 +156,13 @@ fn is_http_tchar(b: u8) -> bool {
         )
 }
 
-fn read_http(stream: &mut UnixStream) -> Result<ParsedHttp, (u16, &'static str)> {
+fn read_http<R: Read>(stream: &mut R) -> Result<ParsedHttp, (u16, &'static str)> {
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 2048];
     let header_end = loop {
-        let n = stream.read(&mut chunk).map_err(|_| (400u16, "socket read error"))?;
+        let n = stream
+            .read(&mut chunk)
+            .map_err(|_| (400u16, "socket read error"))?;
         if n == 0 {
             return Err((400, "eof in headers"));
         }
@@ -157,7 +180,8 @@ fn read_http(stream: &mut UnixStream) -> Result<ParsedHttp, (u16, &'static str)>
         }
     };
 
-    let header_str = std::str::from_utf8(&buf[..header_end]).map_err(|_| (400u16, "non-utf8 headers"))?;
+    let header_str =
+        std::str::from_utf8(&buf[..header_end]).map_err(|_| (400u16, "non-utf8 headers"))?;
     let mut lines = header_str.split("\r\n");
     let req_line = lines.next().ok_or((400u16, "empty request line"))?;
     let mut parts = req_line.split(' ');
@@ -177,6 +201,7 @@ fn read_http(stream: &mut UnixStream) -> Result<ParsedHttp, (u16, &'static str)>
     let mut content_length: Option<usize> = None;
     let mut token_header = None;
     let mut content_type = None;
+    let mut saw_client_ip = false;
     let mut client_ip = None;
 
     for line in lines {
@@ -186,7 +211,6 @@ fn read_http(stream: &mut UnixStream) -> Result<ParsedHttp, (u16, &'static str)>
         let Some((k, v)) = line.split_once(':') else {
             return Err((400, "malformed header"));
         };
-        // RFC 9112 sec. 5.1 / 5.5: reject non-tchar in field-name and control chars in field-value
         if k.is_empty()
             || !k.bytes().all(is_http_tchar)
             || v.bytes().any(|b| (b < 0x20 && b != b'\t') || b == 0x7f)
@@ -212,8 +236,15 @@ fn read_http(stream: &mut UnixStream) -> Result<ParsedHttp, (u16, &'static str)>
             }
             token_header = Some(val.to_owned());
         } else if name.eq_ignore_ascii_case("content-type") {
+            if content_type.is_some() {
+                return Err((400, "duplicate content-type"));
+            }
             content_type = Some(val.to_owned());
         } else if name.eq_ignore_ascii_case("x-client-ip") {
+            if saw_client_ip {
+                return Err((400, "duplicate x-client-ip header"));
+            }
+            saw_client_ip = true;
             client_ip = sanitize_ip(val);
         }
     }
@@ -228,7 +259,9 @@ fn read_http(stream: &mut UnixStream) -> Result<ParsedHttp, (u16, &'static str)>
     while body.len() < expected {
         let rem = expected - body.len();
         let cap = rem.min(chunk.len());
-        let n = stream.read(&mut chunk[..cap]).map_err(|_| (400u16, "body read timeout"))?;
+        let n = stream
+            .read(&mut chunk[..cap])
+            .map_err(|_| (400u16, "body read timeout"))?;
         if n == 0 {
             return Err((400, "truncated body"));
         }
@@ -266,6 +299,7 @@ fn write_raw_response(stream: &mut UnixStream, code: u16, content_type: &str, bo
     let _ = stream.write_all(hdr.as_bytes());
     let _ = stream.write_all(body);
     let _ = stream.flush();
+    let _ = stream.shutdown(Shutdown::Write);
 }
 
 fn write_plain_json_error(stream: &mut UnixStream, code: u16, msg: &str) {
@@ -292,7 +326,13 @@ fn write_sealed_response(
     }
 }
 
-fn list_all_records(dir: &Path) -> Result<Vec<SignedVaultRecord>, String> {
+/// Loads and cryptographically re-verifies every persisted `SignedVaultRecord` (`SHA-256` + detached `Ed25519 + ML-DSA-87`) against `trust_bundle`.
+/// Any unsigned, tampered, filename-mismatched, or revoked-operator record on disk is excluded.
+fn list_verified_records(
+    dir: &Path,
+    engine: &PolicyEngine,
+    trust_bundle: &PublicTrustBundle,
+) -> Result<Vec<SignedVaultRecord>, String> {
     let mut out = Vec::new();
     if !dir.exists() {
         return Ok(out);
@@ -303,6 +343,9 @@ fn list_all_records(dir: &Path) -> Result<Vec<SignedVaultRecord>, String> {
         if p.extension().and_then(|s| s.to_str()) != Some("json") {
             continue;
         }
+        let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
         let Ok(meta) = fs::symlink_metadata(&p) else {
             continue;
         };
@@ -311,22 +354,18 @@ fn list_all_records(dir: &Path) -> Result<Vec<SignedVaultRecord>, String> {
         }
         let bytes = fs::read(&p).map_err(|e| e.to_string())?;
         if let Ok(rec) = serde_json::from_slice::<SignedVaultRecord>(&bytes) {
-            let actual_hash = sha256_bytes(rec.content.as_bytes());
-            if let Ok(claimed) = hex_decode(&rec.content_sha256) {
-                if claimed.len() == 32 && bool::from(actual_hash.ct_eq(&claimed)) {
-                    out.push(rec);
-                }
+            if rec.id == stem && verify_signed_vault_record(engine, trust_bundle, &rec).is_ok() {
+                out.push(rec);
             }
         }
     }
-    out.sort_by(|a, b| b.updated_at_unix.cmp(&a.updated_at_unix));
+    out.sort_by_key(|a| std::cmp::Reverse(a.updated_at_unix));
     Ok(out)
 }
 
-fn fsync_dir(dir: &Path) {
-    if let Ok(df) = File::open(dir) {
-        let _ = df.sync_all();
-    }
+fn fsync_dir(dir: &Path) -> Result<(), String> {
+    let df = File::open(dir).map_err(|e| e.to_string())?;
+    df.sync_all().map_err(|e| e.to_string())
 }
 
 fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream) {
@@ -343,6 +382,14 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
 
     // O(1) Stateless HMAC Challenge Issuance (allocates 0 bytes in server RAM!)
     if req.path == "/challenge" {
+        if !has_media_type(req.content_type.as_deref(), "application/json") {
+            write_plain_json_error(stream, 415, "unsupported media type");
+            return;
+        }
+        if req.body.len() > MAX_CHALLENGE_BODY_BYTES {
+            write_plain_json_error(stream, 413, "challenge payload too large");
+            return;
+        }
         match issue_stateless_challenge_ticket(&state.challenge_hmac_secret, now) {
             Ok(ticket) => {
                 let resp = ChallengeHttpResponse {
@@ -369,12 +416,9 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
         }
     };
 
-    let is_octet = req
-        .content_type
-        .as_deref()
-        .map(|c| c.to_ascii_lowercase().starts_with("application/octet-stream"))
-        .unwrap_or(false);
-    if !is_octet || req.body.is_empty() {
+    if !has_media_type(req.content_type.as_deref(), "application/octet-stream")
+        || req.body.is_empty()
+    {
         emit_audit_event(
             "unencrypted_probe",
             "medium",
@@ -398,7 +442,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
             401,
             "missing X-CrypShift-Token header",
         );
-        write_plain_json_error(stream, 401, "missing pqc token");
+        write_plain_json_error(stream, 401, "unauthorized request");
         return;
     };
 
@@ -419,7 +463,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
             401,
             "token failed NIST Cat-5 hybrid structural floor",
         );
-        write_plain_json_error(stream, 401, "post-quantum suite floor violation");
+        write_plain_json_error(stream, 401, "unauthorized request");
         return;
     }
 
@@ -455,7 +499,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                 401,
                 "hybrid Ed25519 + ML-DSA-87 verification failed",
             );
-            write_plain_json_error(stream, 401, "pqc signature verification failed");
+            write_plain_json_error(stream, 401, "unauthorized request");
             return;
         }
     };
@@ -473,35 +517,55 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
             401,
             "non-Cat5 token suite rejected",
         );
-        write_plain_json_error(stream, 401, "downgraded suite rejected");
+        write_plain_json_error(stream, 401, "unauthorized request");
         return;
     }
 
-    let authed_kid = verified.header.kid.unwrap_or_else(|| "unknown".to_owned());
+    let Some(authed_kid) = verified.header.kid else {
+        write_plain_json_error(stream, 401, "unauthorized request");
+        return;
+    };
+    if hex_decode_canonical_lower(&authed_kid, 8).is_err() {
+        write_plain_json_error(stream, 401, "unauthorized request");
+        return;
+    }
 
     let Ok(claims) = serde_json::from_slice::<AuthTokenClaims>(&verified.payload) else {
-        write_plain_json_error(stream, 401, "malformed token claims");
+        write_plain_json_error(stream, 401, "unauthorized request");
         return;
     };
 
     if claims.sub != authed_kid
         || claims.jti.len() < 16
         || claims.jti.len() > 64
+        || !claims
+            .jti
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         || claims.act != expected_action
         || claims.exp <= claims.iat
         || claims.exp.saturating_sub(claims.iat) > 60
     {
-        write_plain_json_error(stream, 401, "token subject, action, or lifetime violation");
+        emit_audit_event(
+            "auth_claims_violation",
+            "high",
+            srcip,
+            expected_action,
+            Some(&authed_kid),
+            401,
+            "token subject, jti, action, or lifetime violation",
+        );
+        write_plain_json_error(stream, 401, "unauthorized request");
         return;
     }
 
     // 3. Constant-time SHA-256 binding between signed token and raw ML-KEM-1024 ciphertext bytes.
-    let Ok(claimed_env_digest) = hex_decode(&claims.env_sha256) else {
-        write_plain_json_error(stream, 401, "invalid env_sha256 hex");
+    let Ok(claimed_env_digest) = hex_decode_canonical_lower(&claims.env_sha256, 32) else {
+        write_plain_json_error(stream, 401, "unauthorized request");
         return;
     };
     let actual_env_digest = sha256_bytes(&req.body);
-    if claimed_env_digest.len() != 32 || !bool::from(actual_env_digest.ct_eq(&claimed_env_digest)) {
+    if !bool::from(actual_env_digest.ct_eq(&claimed_env_digest)) {
         emit_audit_event(
             "auth_envelope_digest_mismatch",
             "critical",
@@ -511,13 +575,13 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
             401,
             "signed env_sha256 does not match envelope ciphertext",
         );
-        write_plain_json_error(stream, 401, "envelope digest mismatch");
+        write_plain_json_error(stream, 401, "unauthorized request");
         return;
     }
 
     // 4. Verify stateless HMAC challenge ticket & commit nonce to post-auth anti-replay filter.
-    let Ok(ticket_bytes) = hex_decode(&claims.chl) else {
-        write_plain_json_error(stream, 401, "invalid challenge ticket hex");
+    let Ok(ticket_bytes) = hex_decode_canonical_lower(&claims.chl, CHALLENGE_TICKET_BYTES) else {
+        write_plain_json_error(stream, 401, "unauthorized request");
         return;
     };
     let (nonce, issued_unix) = match verify_stateless_challenge_ticket(
@@ -536,7 +600,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                 401,
                 "stateless challenge ticket expired or forged",
             );
-            write_plain_json_error(stream, 401, "invalid or expired challenge ticket");
+            write_plain_json_error(stream, 401, "unauthorized request");
             return;
         }
     };
@@ -556,18 +620,18 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                 401,
                 "replay attempt blocked on spent challenge nonce",
             );
-            write_plain_json_error(stream, 401, "replayed challenge rejected");
+            write_plain_json_error(stream, 401, "unauthorized request");
             return;
         }
     }
 
     // 5. Hard-pin X25519 + ML-KEM-1024 + AES-256-GCM envelope suites & decapsulate with length-prefixed AAD.
     let Ok(meta) = PolicyEngine::inspect_envelope(&req.body) else {
-        write_plain_json_error(stream, 401, "malformed envelope header");
+        write_plain_json_error(stream, 401, "unauthorized request");
         return;
     };
     if meta.kem_suite != KemSuite::X25519MlKem1024 || meta.aead_suite != AeadSuite::Aes256Gcm {
-        write_plain_json_error(stream, 401, "downgraded envelope suite rejected");
+        write_plain_json_error(stream, 401, "unauthorized request");
         return;
     }
 
@@ -587,7 +651,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                 401,
                 "X25519 + ML-KEM-1024 + AES-256-GCM decapsulation failed",
             );
-            write_plain_json_error(stream, 401, "envelope decapsulation failed");
+            write_plain_json_error(stream, 401, "unauthorized request");
             return;
         }
     };
@@ -602,14 +666,10 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
         return;
     }
 
-    let Ok(resp_key_vec) = hex_decode(&inner_req.resp_key_hex) else {
+    let Ok(resp_key_vec) = hex_decode_canonical_lower(&inner_req.resp_key_hex, 32) else {
         write_plain_json_error(stream, 400, "invalid resp_key_hex");
         return;
     };
-    if resp_key_vec.len() != 32 {
-        write_plain_json_error(stream, 400, "resp_key must be 32 bytes");
-        return;
-    }
     let mut resp_key = Zeroizing::new([0u8; 32]);
     resp_key.copy_from_slice(&resp_key_vec);
 
@@ -646,7 +706,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                 write_plain_json_error(stream, 500, "storage lock error");
                 return;
             };
-            match list_all_records(&state.records_dir) {
+            match list_verified_records(&state.records_dir, &state.engine, &trust_bundle) {
                 Ok(records) => write_sealed_response(
                     stream,
                     200,
@@ -693,7 +753,10 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                         operator_kid: None,
                         records: None,
                         trust_bundle_json: None,
-                        error: Some("record operator_kid must match authenticated PoP session KeyId".to_owned()),
+                        error: Some(
+                            "record operator_kid must match authenticated PoP session KeyId"
+                                .to_owned(),
+                        ),
                     },
                 );
                 return;
@@ -745,10 +808,69 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                 );
                 return;
             }
+
             let Ok(_g) = state.storage_lock.lock() else {
                 write_plain_json_error(stream, 500, "storage lock error");
                 return;
             };
+            let dst = state.records_dir.join(format!("{}.json", record.id));
+            if let Ok(meta) = fs::symlink_metadata(&dst) {
+                if !meta.file_type().is_file() {
+                    write_sealed_response(
+                        stream,
+                        422,
+                        &resp_key,
+                        expected_action,
+                        &ticket_bytes,
+                        &VaultHttpResponse {
+                            ok: false,
+                            status: "invalid_target".to_owned(),
+                            operator_kid: None,
+                            records: None,
+                            trust_bundle_json: None,
+                            error: Some("refusing to overwrite non-regular file".to_owned()),
+                        },
+                    );
+                    return;
+                }
+                if let Ok(existing_bytes) = fs::read(&dst) {
+                    if let Ok(existing_rec) =
+                        serde_json::from_slice::<SignedVaultRecord>(&existing_bytes)
+                    {
+                        if existing_rec.updated_at_unix > record.updated_at_unix {
+                            emit_audit_event(
+                                "record_rollback_blocked",
+                                "high",
+                                srcip,
+                                "upsert",
+                                Some(&authed_kid),
+                                422,
+                                "stale signed record timestamp rejected",
+                            );
+                            write_sealed_response(
+                                stream,
+                                422,
+                                &resp_key,
+                                expected_action,
+                                &ticket_bytes,
+                                &VaultHttpResponse {
+                                    ok: false,
+                                    status: "stale_record_rollback".to_owned(),
+                                    operator_kid: None,
+                                    records: None,
+                                    trust_bundle_json: None,
+                                    error: Some(
+                                        "incoming record updated_at_unix is older than persisted record"
+                                            .to_owned(),
+                                    ),
+                                },
+                            );
+                            return;
+                        }
+                    }
+                }
+            }
+
             let rec_bytes = match serde_json::to_vec_pretty(&record) {
                 Ok(b) => b,
                 Err(e) => {
@@ -756,7 +878,6 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                     return;
                 }
             };
-            let dst = state.records_dir.join(format!("{}.json", record.id));
             if let Err(e) = atomic_write_with_dir_fsync(&dst, &rec_bytes, 0o640) {
                 write_sealed_response(
                     stream,
@@ -784,7 +905,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                 200,
                 "signed vault record committed atomically",
             );
-            let records = list_all_records(&state.records_dir).ok();
+            let records = list_verified_records(&state.records_dir, &state.engine, &trust_bundle).ok();
             write_sealed_response(
                 stream,
                 200,
@@ -825,9 +946,43 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                 return;
             };
             let dst = state.records_dir.join(format!("{id}.json"));
-            if dst.exists() {
-                let _ = fs::remove_file(&dst);
-                fsync_dir(&state.records_dir);
+            if let Ok(meta) = fs::symlink_metadata(&dst) {
+                if !meta.file_type().is_file() {
+                    write_sealed_response(
+                        stream,
+                        422,
+                        &resp_key,
+                        expected_action,
+                        &ticket_bytes,
+                        &VaultHttpResponse {
+                            ok: false,
+                            status: "invalid_target".to_owned(),
+                            operator_kid: None,
+                            records: None,
+                            trust_bundle_json: None,
+                            error: Some("refusing to unlink non-regular file".to_owned()),
+                        },
+                    );
+                    return;
+                }
+                if let Err(e) = fs::remove_file(&dst).map_err(|e| e.to_string()).and_then(|()| fsync_dir(&state.records_dir)) {
+                    write_sealed_response(
+                        stream,
+                        500,
+                        &resp_key,
+                        expected_action,
+                        &ticket_bytes,
+                        &VaultHttpResponse {
+                            ok: false,
+                            status: "io_error".to_owned(),
+                            operator_kid: None,
+                            records: None,
+                            trust_bundle_json: None,
+                            error: Some(e),
+                        },
+                    );
+                    return;
+                }
             }
             emit_audit_event(
                 "record_deleted",
@@ -838,7 +993,7 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
                 200,
                 "vault record deleted",
             );
-            let records = list_all_records(&state.records_dir).ok();
+            let records = list_verified_records(&state.records_dir, &state.engine, &trust_bundle).ok();
             write_sealed_response(
                 stream,
                 200,
@@ -860,7 +1015,11 @@ fn handle_request(state: &DaemonState, req: ParsedHttp, stream: &mut UnixStream)
 
 /// Resolves a secret file preferring systemd's `CREDENTIALS_DIRECTORY` (`LoadCredential` / `LoadCredentialEncrypted`)
 /// so `server-kem.kek` and `challenge-hmac.secret` never need to reside alongside `server-kem.csks` on disk.
-fn load_credential_32b(cred_name: &str, env_fallback: &str, default_path: &str) -> Result<Zeroizing<[u8; 32]>, String> {
+fn load_credential_32b(
+    cred_name: &str,
+    env_fallback: &str,
+    default_path: &str,
+) -> Result<Zeroizing<[u8; 32]>, String> {
     let resolved = if let Ok(cred_dir) = env::var("CREDENTIALS_DIRECTORY") {
         let p = Path::new(&cred_dir).join(cred_name);
         if p.exists() {
@@ -873,14 +1032,38 @@ fn load_credential_32b(cred_name: &str, env_fallback: &str, default_path: &str) 
     };
 
     let raw = Zeroizing::new(
-        fs::read(&resolved).map_err(|e| format!("failed to read secret {}: {e}", resolved.display()))?,
+        fs::read(&resolved)
+            .map_err(|e| format!("failed to read secret {}: {e}", resolved.display()))?,
     );
     if raw.len() != 32 {
-        return Err(format!("secret {} must be exactly 32 bytes", resolved.display()));
+        return Err(format!(
+            "secret {} must be exactly 32 bytes",
+            resolved.display()
+        ));
     }
     let mut arr = Zeroizing::new([0u8; 32]);
     arr.copy_from_slice(&raw);
     Ok(arr)
+}
+
+fn prepare_socket_path(sock: &Path) -> Result<(), String> {
+    let sock_str = sock
+        .to_str()
+        .ok_or_else(|| "SG_SOCKET_PATH must be valid UTF-8".to_owned())?;
+    let _ = validate_unix_socket_path(sock_str).map_err(|e| e.to_owned())?;
+    if let Some(parent) = sock.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    if let Ok(meta) = fs::symlink_metadata(sock) {
+        if !meta.file_type().is_socket() {
+            return Err(format!(
+                "refusing to unlink non-socket path at SG_SOCKET_PATH ({})",
+                sock.display()
+            ));
+        }
+        fs::remove_file(sock).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 struct ConnGuard<'a>(&'a AtomicUsize);
@@ -891,7 +1074,8 @@ impl Drop for ConnGuard<'_> {
 }
 
 fn main() -> Result<(), String> {
-    let socket_path = env::var("SG_SOCKET_PATH").unwrap_or_else(|_| "/run/shiftgate/api.sock".to_owned());
+    let socket_path =
+        env::var("SG_SOCKET_PATH").unwrap_or_else(|_| "/run/shiftgate/api.sock".to_owned());
     let server_dir = PathBuf::from(
         env::var("SG_SERVER_DIR").unwrap_or_else(|_| "./.demo-vault/server".to_owned()),
     );
@@ -910,7 +1094,7 @@ fn main() -> Result<(), String> {
         "./.demo-vault/credentials/challenge-hmac.secret",
     )?;
 
-    let kek_secret = SecretBytes::<32>::try_from_slice(&*kek_bytes, "server_kem_kek")
+    let kek_secret = SecretBytes::<32>::try_from_slice(kek_bytes.as_slice(), "server_kem_kek")
         .map_err(|e| e.to_string())?;
     let csks_bytes = fs::read(server_dir.join("server-kem.csks"))
         .map_err(|e| format!("read server-kem.csks: {e}"))?;
@@ -926,12 +1110,7 @@ fn main() -> Result<(), String> {
     fs::create_dir_all(&records_dir).map_err(|e| e.to_string())?;
 
     let sock = Path::new(&socket_path);
-    if let Some(parent) = sock.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    if sock.exists() {
-        fs::remove_file(sock).map_err(|e| e.to_string())?;
-    }
+    prepare_socket_path(sock)?;
 
     let listener = UnixListener::bind(sock).map_err(|e| format!("bind {}: {e}", sock.display()))?;
     fs::set_permissions(sock, fs::Permissions::from_mode(0o660)).map_err(|e| e.to_string())?;
@@ -954,6 +1133,15 @@ fn main() -> Result<(), String> {
         let prev = state.active_conns.fetch_add(1, Ordering::AcqRel);
         if prev >= MAX_CONCURRENT_CONNECTIONS {
             state.active_conns.fetch_sub(1, Ordering::AcqRel);
+            emit_audit_event(
+                "connection_limit_reached",
+                "high",
+                None,
+                "accept",
+                None,
+                503,
+                "concurrent unix socket cap saturated",
+            );
             let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
             write_plain_json_error(&mut stream, 503, "gateway busy");
             continue;
@@ -965,7 +1153,10 @@ fn main() -> Result<(), String> {
             let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
             match read_http(&mut stream) {
                 Ok(req) => handle_request(&st, req, &mut stream),
-                Err((code, msg)) => write_plain_json_error(&mut stream, code, msg),
+                Err((code, msg)) => {
+                    emit_audit_event("malformed_http_request", "medium", None, "http_parse", None, code, msg);
+                    write_plain_json_error(&mut stream, code, "malformed http request");
+                }
             }
         });
     }
@@ -973,3 +1164,103 @@ fn main() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crypshift_policy::{encode_base64, SigningKeySet};
+    use shiftgate_protocol::canonical_record_signing_bytes;
+    use std::io::Cursor;
+
+    #[test]
+    fn http_parser_blocks_smuggling_and_duplicate_headers() {
+        let valid = b"POST /ping HTTP/1.1\r\nContent-Type: application/octet-stream\r\nX-Client-Ip: 127.0.0.1\r\nContent-Length: 4\r\n\r\nabcd";
+        let req = read_http(&mut Cursor::new(valid.as_slice())).expect("valid");
+        assert_eq!(req.method, "POST");
+        assert_eq!(req.path, "/ping");
+        assert_eq!(req.body, b"abcd");
+
+        // Duplicate Content-Type must fail
+        let dup_ct = b"POST /ping HTTP/1.1\r\nContent-Type: application/json\r\nContent-Type: application/octet-stream\r\nContent-Length: 2\r\n\r\n{}";
+        assert!(read_http(&mut Cursor::new(dup_ct.as_slice())).is_err());
+
+        // Duplicate X-Client-Ip spoofing must fail
+        let dup_ip = b"POST /ping HTTP/1.1\r\nX-Client-Ip: 1.2.3.4\r\nX-Client-Ip: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{}";
+        assert!(read_http(&mut Cursor::new(dup_ip.as_slice())).is_err());
+
+        // Space before colon smuggling must fail
+        let smuggle = b"POST /ping HTTP/1.1\r\nContent-Length : 2\r\n\r\n{}";
+        assert!(read_http(&mut Cursor::new(smuggle.as_slice())).is_err());
+    }
+
+    #[test]
+    fn prepare_socket_path_protects_regular_files_and_unlinks_stale_sockets() {
+        let tmp = PathBuf::from(format!("/tmp/sg-sock-guard-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).expect("mkdir");
+
+        let bait = tmp.join("regular.conf");
+        fs::write(&bait, b"keep").expect("write");
+        assert!(prepare_socket_path(&bait).is_err());
+        assert!(bait.exists());
+
+        let sock = tmp.join("api.sock");
+        let l = UnixListener::bind(&sock).expect("bind");
+        drop(l);
+        prepare_socket_path(&sock).expect("unlink stale sock");
+        assert!(fs::symlink_metadata(&sock).is_err());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn list_verified_records_excludes_unsigned_or_tampered_disk_files() {
+        let tmp = PathBuf::from(format!("/tmp/sg-rec-guard-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).expect("mkdir");
+
+        let engine = build_nist_cat5_hybrid_engine().expect("engine");
+        let mut sks = SigningKeySet::new();
+        let kid = sks.generate_and_set_primary(&engine).expect("keygen").to_hex();
+        let tb = sks.export_public_trust_bundle();
+
+        let content = "Authentic quorum record";
+        let mut good = SignedVaultRecord {
+            id: "good-rec".to_owned(),
+            title: "Good".to_owned(),
+            classification: "RESTRICTED".to_owned(),
+            content: content.to_owned(),
+            content_sha256: hex_encode(&sha256_bytes(content.as_bytes())),
+            updated_at_unix: 1_900_000_000,
+            operator_kid: kid.clone(),
+            signature_suite: "ed25519-mldsa87".to_owned(),
+            signature_b64: String::new(),
+        };
+        let sig = engine
+            .sign_with_keyset(&sks, &canonical_record_signing_bytes(&good))
+            .expect("sign");
+        good.signature_b64 = encode_base64(&sig);
+        fs::write(
+            tmp.join("good-rec.json"),
+            serde_json::to_vec(&good).unwrap(),
+        )
+        .expect("write good");
+
+        // Attacker writes a forged record on disk with matching SHA-256(content) but invalid ML-DSA-87 signature!
+        let evil_content = "Tampered unauthorized record";
+        let mut forged = good.clone();
+        forged.id = "forged-rec".to_owned();
+        forged.content = evil_content.to_owned();
+        forged.content_sha256 = hex_encode(&sha256_bytes(evil_content.as_bytes()));
+        fs::write(
+            tmp.join("forged-rec.json"),
+            serde_json::to_vec(&forged).unwrap(),
+        )
+        .expect("write forged");
+
+        let listed = list_verified_records(&tmp, &engine, &tb).expect("list");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, "good-rec");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}

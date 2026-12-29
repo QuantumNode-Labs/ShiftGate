@@ -108,7 +108,7 @@ pub fn hex_encode(bytes: &[u8]) -> String {
 
 pub fn hex_decode(s: &str) -> Result<Vec<u8>, &'static str> {
     let trimmed = s.trim();
-    if trimmed.len() % 2 != 0 {
+    if (trimmed.len() & 1) != 0 {
         return Err("odd hex length");
     }
     let mut out = Vec::with_capacity(trimmed.len() / 2);
@@ -116,6 +116,32 @@ pub fn hex_decode(s: &str) -> Result<Vec<u8>, &'static str> {
     for i in (0..bytes.len()).step_by(2) {
         let hi = hex_nibble(bytes[i]).ok_or("invalid hex character")?;
         let lo = hex_nibble(bytes[i + 1]).ok_or("invalid hex character")?;
+        out.push((hi << 4) | lo);
+    }
+    Ok(out)
+}
+
+/// Decodes a strictly canonical lowercase hexadecimal string of exact `expected_bytes` decoded length (`2 * expected_bytes` ASCII chars, zero whitespace, zero uppercase).
+pub fn hex_decode_canonical_lower(s: &str, expected_bytes: usize) -> Result<Vec<u8>, &'static str> {
+    let expected_chars = expected_bytes
+        .checked_mul(2)
+        .ok_or("hex length overflow")?;
+    let raw = s.as_bytes();
+    if raw.len() != expected_chars {
+        return Err("non-canonical hex length or surrounding whitespace");
+    }
+    let mut out = Vec::with_capacity(expected_bytes);
+    for i in (0..raw.len()).step_by(2) {
+        let hi = match raw[i] {
+            b'0'..=b'9' => raw[i] - b'0',
+            b'a'..=b'f' => raw[i] - b'a' + 10,
+            _ => return Err("non-lowercase or invalid hex character"),
+        };
+        let lo = match raw[i + 1] {
+            b'0'..=b'9' => raw[i + 1] - b'0',
+            b'a'..=b'f' => raw[i + 1] - b'a' + 10,
+            _ => return Err("non-lowercase or invalid hex character"),
+        };
         out.push((hi << 4) | lo);
     }
     Ok(out)
@@ -319,6 +345,7 @@ pub fn open_authenticated_response(
 // ============================================================================
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct SgKeyfileOuter {
     pub format: String,
     pub version: u32,
@@ -332,6 +359,7 @@ pub struct SgKeyfileOuter {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SgKeyfileInner {
     pub operator_label: String,
     pub operator_kid: String,
@@ -352,13 +380,15 @@ pub struct UnsealedOperatorMaterial {
     pub signing_keyset: SigningKeySet,
 }
 
+type KeyfileSubkeys = (Zeroizing<[u8; 32]>, Zeroizing<[u8; 32]>);
+
 fn derive_argon2id_schedule(
     passphrase: &[u8],
     salt: &[u8; 32],
     m_kib: u32,
     t_cost: u32,
     p_cost: u32,
-) -> Result<(Zeroizing<[u8; 32]>, Zeroizing<[u8; 32]>), String> {
+) -> Result<KeyfileSubkeys, String> {
     if !(MIN_ARGON2_M_COST_KIB..=MAX_ARGON2_M_COST_KIB).contains(&m_kib)
         || !(1..=16).contains(&t_cost)
         || !(1..=8).contains(&p_cost)
@@ -369,12 +399,12 @@ fn derive_argon2id_schedule(
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut ikm = Zeroizing::new([0u8; 32]);
     argon
-        .hash_password_into(passphrase, salt, &mut *ikm)
+        .hash_password_into(passphrase, salt, ikm.as_mut_slice())
         .map_err(|e| format!("Argon2id derivation failed: {e}"))?;
 
-    let hk = Hkdf::<Sha256>::new(Some(salt), &*ikm);
+    let hk = Hkdf::<Sha256>::new(Some(salt), ikm.as_slice());
     let mut okm = Zeroizing::new([0u8; 64]);
-    hk.expand(KEYFILE_HKDF_INFO, &mut *okm)
+    hk.expand(KEYFILE_HKDF_INFO, okm.as_mut_slice())
         .map_err(|_| "HKDF expansion failed".to_owned())?;
 
     let mut outer_key = Zeroizing::new([0u8; 32]);
@@ -410,7 +440,7 @@ pub fn seal_operator_keyfile(
     )?;
 
     let kek_secret =
-        SecretBytes::<32>::try_from_slice(&*sks_kek, "operator_sks_kek").map_err(|e| e.to_string())?;
+        SecretBytes::<32>::try_from_slice(sks_kek.as_slice(), "operator_sks_kek").map_err(|e| e.to_string())?;
     let rc = RustCryptoBackend::new();
     let sealed_sks = signing_keyset
         .to_sealed_bytes(&kek_secret, &rc)
@@ -427,7 +457,7 @@ pub fn seal_operator_keyfile(
     };
 
     let inner_json = Zeroizing::new(serde_json::to_vec(&inner).map_err(|e| e.to_string())?);
-    let cipher = Aes256Gcm::new_from_slice(&*outer_key).map_err(|_| "aes init".to_owned())?;
+    let cipher = Aes256Gcm::new_from_slice(outer_key.as_slice()).map_err(|_| "aes init".to_owned())?;
     let ct = cipher
         .encrypt(
             Nonce::from_slice(&nonce_bytes),
@@ -490,7 +520,7 @@ pub fn unseal_operator_keyfile(
         outer.argon2_p,
     )?;
 
-    let cipher = Aes256Gcm::new_from_slice(&*outer_key).map_err(|_| "aes init".to_owned())?;
+    let cipher = Aes256Gcm::new_from_slice(outer_key.as_slice()).map_err(|_| "aes init".to_owned())?;
     let pt = Zeroizing::new(
         cipher
             .decrypt(
@@ -506,6 +536,11 @@ pub fn unseal_operator_keyfile(
     let inner: SgKeyfileInner =
         serde_json::from_slice(&pt).map_err(|_| "corrupted inner keyfile payload".to_owned())?;
 
+    let _ = hex_decode_canonical_lower(&inner.operator_kid, 8)
+        .map_err(|_| "invalid inner operator_kid hex".to_owned())?;
+    let _ = hex_decode_canonical_lower(&inner.server_kem_kid, 8)
+        .map_err(|_| "invalid inner server_kem_kid hex".to_owned())?;
+
     let seed_vec = Zeroizing::new(
         decode_base64(&inner.gateway_seed_b64).map_err(|_| "bad gateway seed".to_owned())?,
     );
@@ -518,22 +553,40 @@ pub fn unseal_operator_keyfile(
 
     let server_kem_pk =
         decode_base64(&inner.server_kem_pk_b64).map_err(|_| "bad server kem pk".to_owned())?;
+    if server_kem_pk.is_empty() {
+        return Err("empty server_kem_pk in keyfile".to_owned());
+    }
     let sealed_sks = Zeroizing::new(
         decode_base64(&inner.sealed_signing_keyset_b64)
             .map_err(|_| "bad sealed signing keyset".to_owned())?,
     );
 
     let validated = ValidatedPolicy::from_yaml_str(&inner.policy_yaml).map_err(|e| e.to_string())?;
-    if validated.as_policy().minimum_nist_level < 5 || !validated.as_policy().require_hybrid {
-        return Err("keyfile policy violates NIST Category 5 Hybrid floor".to_owned());
+    let pol = validated.as_policy();
+    if pol.minimum_nist_level < 5
+        || !pol.require_hybrid
+        || pol.kem.active_suite != KemSuite::X25519MlKem1024
+        || pol.kem.allow_legacy_rsa_oaep_unwrap
+        || pol.signature.active_suite != SigSuite::Ed25519MlDsa87
+        || pol.signature.allow_legacy_transition_verify
+        || pol.aead.active_cipher != AeadSuite::Aes256Gcm
+    {
+        return Err("keyfile policy violates strict NIST Category 5 Hybrid floor".to_owned());
     }
     let engine = PolicyEngine::new(validated).map_err(|e| e.to_string())?;
 
     let kek_secret =
-        SecretBytes::<32>::try_from_slice(&*sks_kek, "operator_sks_kek").map_err(|e| e.to_string())?;
+        SecretBytes::<32>::try_from_slice(sks_kek.as_slice(), "operator_sks_kek").map_err(|e| e.to_string())?;
     let rc = RustCryptoBackend::new();
     let signing_keyset =
         SigningKeySet::from_sealed_bytes(&sealed_sks, &kek_secret, &rc).map_err(|e| e.to_string())?;
+    let unsealed_primary_kid = signing_keyset
+        .primary_key_id()
+        .ok_or_else(|| "unsealed keyfile signing keyset has no primary key".to_owned())?
+        .to_hex();
+    if unsealed_primary_kid != inner.operator_kid {
+        return Err("keyfile operator_kid does not match unsealed primary signing key".to_owned());
+    }
 
     Ok(UnsealedOperatorMaterial {
         operator_label: inner.operator_label,
@@ -551,6 +604,7 @@ pub fn unseal_operator_keyfile(
 // ============================================================================
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct AuthTokenClaims {
     pub iss: String,
     pub aud: String,
@@ -564,6 +618,7 @@ pub struct AuthTokenClaims {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct ChallengeHttpResponse {
     pub challenge_ticket_hex: String,
     pub server_unix: u64,
@@ -571,6 +626,7 @@ pub struct ChallengeHttpResponse {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct SignedVaultRecord {
     pub id: String,
     pub title: String,
@@ -584,6 +640,7 @@ pub struct SignedVaultRecord {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SealedRequestInner {
     pub action: String,
     pub resp_key_hex: String,
@@ -649,11 +706,17 @@ pub fn verify_signed_vault_record(
     rec: &SignedVaultRecord,
 ) -> Result<(), String> {
     validate_record_id(&rec.id).map_err(|e| e.to_owned())?;
-    if rec.title.trim().is_empty() || rec.title.len() > 160 {
-        return Err("invalid record title length".to_owned());
+    if rec.title.trim().is_empty()
+        || rec.title.len() > 160
+        || rec.title.bytes().any(|b| b < 0x20 || b == 0x7f)
+    {
+        return Err("invalid record title length or control character".to_owned());
     }
-    if rec.classification.trim().is_empty() || rec.classification.len() > 48 {
-        return Err("invalid classification".to_owned());
+    if rec.classification.trim().is_empty()
+        || rec.classification.len() > 48
+        || rec.classification.bytes().any(|b| b < 0x20 || b == 0x7f)
+    {
+        return Err("invalid classification or control character".to_owned());
     }
     if rec.content.len() > 256 * 1024 {
         return Err("record content exceeds 256 KiB".to_owned());
@@ -661,10 +724,12 @@ pub fn verify_signed_vault_record(
     if rec.signature_suite != "ed25519-mldsa87" {
         return Err("record signature suite must be ed25519-mldsa87".to_owned());
     }
+    let _ = hex_decode_canonical_lower(&rec.operator_kid, 8)
+        .map_err(|_| "non-canonical record operator_kid hex".to_owned())?;
     let actual_hash = sha256_bytes(rec.content.as_bytes());
-    let claimed_hash =
-        hex_decode(&rec.content_sha256).map_err(|_| "bad content_sha256 hex".to_owned())?;
-    if claimed_hash.len() != 32 || !bool::from(actual_hash.ct_eq(&claimed_hash)) {
+    let claimed_hash = hex_decode_canonical_lower(&rec.content_sha256, 32)
+        .map_err(|_| "non-canonical content_sha256 hex".to_owned())?;
+    if !bool::from(actual_hash.ct_eq(&claimed_hash)) {
         return Err("record content_sha256 mismatch".to_owned());
     }
     let sig_bytes =
@@ -680,6 +745,21 @@ pub fn verify_signed_vault_record(
         return Err("record operator_kid does not match signing key".to_owned());
     }
     Ok(())
+}
+
+/// Validates a Unix domain socket filesystem path (`AF_UNIX` `sun_path <= 104 B`, absolute, no `..`, no Nginx metacharacters).
+pub fn validate_unix_socket_path(raw: &str) -> Result<&str, &'static str> {
+    if raw.len() < 2 || raw.len() > 104 || !raw.starts_with('/') {
+        return Err("socket path must be an absolute path of 2..=104 bytes");
+    }
+    if raw.contains("..")
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'-' | b'_'))
+    {
+        return Err("socket path contains forbidden characters or '..'");
+    }
+    Ok(raw)
 }
 
 // ============================================================================
@@ -808,5 +888,48 @@ mod tests {
         // MITM altering HTTP status code (e.g. 401 -> 200) or action fails AES-256-GCM AAD check
         assert!(open_authenticated_response(&resp_key, "ping", &ticket, 401, &wire).is_err());
         assert!(open_authenticated_response(&resp_key, "delete", &ticket, 200, &wire).is_err());
+    }
+
+    #[test]
+    fn canonical_hex_socket_path_and_keyfile_kid_mismatch_guards() {
+        assert_eq!(
+            hex_decode_canonical_lower("00ff1a", 3).expect("lower"),
+            vec![0x00, 0xff, 0x1a]
+        );
+        assert!(hex_decode_canonical_lower("00FF1A", 3).is_err());
+        assert!(hex_decode_canonical_lower(" 00ff1a ", 3).is_err());
+
+        assert!(validate_unix_socket_path("/run/shiftgate/api.sock").is_ok());
+        assert!(validate_unix_socket_path("/run/sg.sock;\nallow all;").is_err());
+        assert!(validate_unix_socket_path("/run/../etc/passwd").is_err());
+
+        // Pin exact specification domain separators against accidental drift
+        assert_eq!(GATEWAY_DERIVATION_DOMAIN, b"SG-API-GATEWAY-V1:");
+        assert_eq!(CHALLENGE_MAC_DOMAIN, b"SG-STATELESS-CHALLENGE-V1");
+        assert_eq!(KEYFILE_OUTER_AAD, b"SHIFTGATE-KEYFILE-V2-OUTER-HEADER");
+        assert_eq!(KEYFILE_HKDF_INFO, b"SHIFTGATE-KEYFILE-V2-KEY-SCHEDULE");
+
+        // Mismatched operator_kid inside .sgk inner payload must be rejected on unseal!
+        let engine = build_nist_cat5_hybrid_engine().expect("engine");
+        let mut sks = SigningKeySet::new();
+        let _real_kid = sks.generate_and_set_primary(&engine).expect("sks");
+        let mut kks = KemKeySet::new();
+        let kem_kid = kks.generate_and_set_primary(&engine).expect("kks");
+        let kem_pk = kks.public_key(kem_kid).expect("pk").to_vec();
+
+        let bad_sgk = seal_operator_keyfile(
+            "alice",
+            "0000000000000000",
+            &kem_kid.to_hex(),
+            &kem_pk,
+            &[0x11u8; 32],
+            &sks,
+            b"strong-passphrase-123",
+        )
+        .expect("seal");
+        assert!(
+            unseal_operator_keyfile(&bad_sgk, b"strong-passphrase-123").is_err(),
+            "keyfile with mismatched inner operator_kid must fail unseal"
+        );
     }
 }

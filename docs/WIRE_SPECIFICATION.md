@@ -12,10 +12,10 @@ This specification documents every domain separator, binary wire layout, JSON en
 | `TOKEN_ISSUER` | `shiftgate-operator-client` | Expected `iss` claim in `CS-PQC+JWT` |
 | `TOKEN_AUDIENCE` | `shiftgate-authority-gateway` | Expected `aud` claim in `CS-PQC+JWT` |
 | `KEYFILE_FORMAT` | `SHIFTGATE-PQC-KEYFILE` | `.sgk` outer format discriminator |
-| `KEYFILE_HKDF_INFO` | `SGK-V2-KEY-SCHEDULE` | `HKDF-SHA256` info label expanding `Argon2id` output |
-| `KEYFILE_OUTER_AAD` | `SGK-V2-OUTER-HEADER` | `AES-256-GCM` AAD protecting inner `.sgk` JSON |
-| `GATEWAY_DERIVATION_DOMAIN` | `SG-CAPABILITY-GATEWAY-V1:` | `SHA-256` prefix deriving `/__sgg_<48hex>/` from `gateway.seed` |
-| `CHALLENGE_MAC_DOMAIN` | `SG-STATELESS-CHALLENGE-V1:` | `HMAC-SHA256` prefix authenticating 72-byte tickets |
+| `KEYFILE_HKDF_INFO` | `SHIFTGATE-KEYFILE-V2-KEY-SCHEDULE` | `HKDF-SHA256` info label expanding `Argon2id` output |
+| `KEYFILE_OUTER_AAD` | `SHIFTGATE-KEYFILE-V2-OUTER-HEADER` | `AES-256-GCM` AAD protecting inner `.sgk` JSON |
+| `GATEWAY_DERIVATION_DOMAIN` | `SG-API-GATEWAY-V1:` | `SHA-256` prefix deriving `/__sgg_<48hex>/` from `gateway.seed` |
+| `CHALLENGE_MAC_DOMAIN` | `SG-STATELESS-CHALLENGE-V1` | `HMAC-SHA256` prefix authenticating 72-byte tickets |
 | `REQUEST_AAD_DOMAIN` | `SG-REQ-ENV-V1` | Canonical AAD `dom` field for `X25519 + ML-KEM-1024` requests |
 | `RESPONSE_AAD_DOMAIN` | `SG-RESP-AEAD-V1` | Canonical AAD `dom` field for `AES-256-GCM` responses |
 | `RECORD_SIGNING_DOMAIN` | `SG-SIGNED-RECORD-V1` | Canonical preimage `dom` field for detached `ML-DSA-87` records |
@@ -27,7 +27,7 @@ This specification documents every domain separator, binary wire layout, JSON en
 Given a 256-bit CSPRNG `gateway_seed` (`32 bytes`):
 
 ```text
-digest = SHA-256("SG-CAPABILITY-GATEWAY-V1:" || gateway_seed)
+digest = SHA-256("SG-API-GATEWAY-V1:" || gateway_seed)
 prefix = "/__sgg_" || hex_lower(digest[0..24]) || "/"
 ```
 
@@ -43,7 +43,7 @@ Issued on `POST /challenge` with `0 bytes` stored in daemon RAM:
 Offset   Length   Field
 0..32    32 B     nonce         (CSPRNG random nonce)
 32..40    8 B     issued_unix   (u64 big-endian UNIX timestamp in seconds)
-40..72   32 B     hmac_tag      HMAC-SHA256(secret_32B, "SG-STATELESS-CHALLENGE-V1:" || nonce || issued_unix)
+40..72   32 B     hmac_tag      HMAC-SHA256(secret_32B, "SG-STATELESS-CHALLENGE-V1" || nonce || issued_unix)
 ```
 
 Transported as `144` lowercase hex characters (`challenge_ticket_hex`). Valid for `CHALLENGE_TTL_SECS = 20` (`+/- 10s` clock skew).
@@ -55,10 +55,10 @@ Transported as `144` lowercase hex characters (`challenge_ticket_hex`). Valid fo
 1. **Input Size Cap**: `<= 262,144 bytes` (`256 KiB`); passphrase `12..=1024 bytes`.
 2. **KDF Schedule**:
    - `ikm_32B = Argon2id(passphrase, salt_32B, m_kib=19456, t=2, p=1, tag_len=32)`
-   - `okm_64B = HKDF-SHA256(salt=salt_32B, ikm=ikm_32B, info="SGK-V2-KEY-SCHEDULE")`
+   - `okm_64B = HKDF-SHA256(salt=salt_32B, ikm=ikm_32B, info="SHIFTGATE-KEYFILE-V2-KEY-SCHEDULE")`
    - `outer_key = okm[0..32]`, `sks_kek = okm[32..64]`
 3. **Outer Encryption**:
-   - `ciphertext = AES-256-GCM(key=outer_key, nonce=nonce_12B, aad="SGK-V2-OUTER-HEADER", msg=inner_json)`
+   - `ciphertext = AES-256-GCM(key=outer_key, nonce=nonce_12B, aad="SHIFTGATE-KEYFILE-V2-OUTER-HEADER", msg=inner_json)`
    - Inside `inner_json`, `sealed_signing_keyset_b64` is independently sealed by `CrypShift` (`SigningKeySet::to_sealed_bytes`) using `sks_kek`.
 
 ---

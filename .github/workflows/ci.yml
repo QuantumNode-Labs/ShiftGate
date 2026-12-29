@@ -33,8 +33,11 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Run Rust unit tests
-        run: cargo test -p shiftgate-protocol -p shiftgate-keygen -p shiftgate-daemon
+      - name: Enforce Clippy zero-warning gate
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run workspace unit tests
+        run: cargo test --workspace
 
       - name: Build release binaries with path remapping
         run: |

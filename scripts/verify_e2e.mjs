@@ -229,6 +229,40 @@ async function main() {
     );
     assert.equal(upParsed.ok, true);
 
+    // Attempt stale record rollback (updated_at_unix = nowUnix - 10 < nowUnix) -> MUST return 422!
+    const staleRec = JSON.parse(
+      alice.sign_vault_record(
+        'key-ceremony-q4',
+        'Rolled Back Title',
+        'RESTRICTED',
+        'Attempted rollback payload.',
+        nowUnix - 10,
+      ),
+    );
+    const rollbackUp = await runSignedAction(alice, 'upsert', {
+      op: 'upsert',
+      record: staleRec,
+    });
+    assert.equal(rollbackUp.actRes.status, 422);
+    const rollbackParsed = JSON.parse(
+      alice.open_response(
+        rollbackUp.reqId,
+        rollbackUp.actRes.status,
+        new Uint8Array(rollbackUp.actRes.body),
+      ),
+    );
+    assert.equal(rollbackParsed.status, 'stale_record_rollback');
+
+    // Drop an unauthenticated forged JSON file directly into recordsDir -> /list MUST ignore it!
+    fs.writeFileSync(
+      path.join(recordsDir, 'forged-disk.json'),
+      JSON.stringify({
+        ...signedRec,
+        id: 'forged-disk',
+        content: 'Unsigned disk injection',
+      }),
+    );
+
     const ls = await runSignedAction(alice, 'list', { op: 'list' });
     const lsParsed = JSON.parse(
       alice.open_response(ls.reqId, ls.actRes.status, new Uint8Array(ls.actRes.body)),
