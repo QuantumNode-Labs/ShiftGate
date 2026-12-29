@@ -1,0 +1,50 @@
+[Unit]
+Description=ShiftGate Post-Quantum Proof-of-Possession Gateway Daemon
+After=network.target
+
+[Service]
+Type=simple
+User=shiftgate
+Group=www-data
+UMask=0007
+
+RuntimeDirectory=shiftgate
+RuntimeDirectoryMode=0750
+
+# Production KEK & HMAC Secret Custody via systemd LoadCredential:
+# Secrets are mounted read-only into an ephemeral tmpfs `$CREDENTIALS_DIRECTORY`
+# owned exclusively by this unit and never stored alongside `server-kem.csks`.
+LoadCredential=server-kem.kek:/etc/credstore/shiftgate-server-kem.kek
+LoadCredential=challenge-hmac.secret:/etc/credstore/shiftgate-challenge-hmac.secret
+
+Environment=SG_SOCKET_PATH=/run/shiftgate/api.sock
+Environment=SG_SERVER_DIR=/etc/shiftgate/server
+Environment=SG_RECORDS_DIR=/var/lib/shiftgate/records
+
+ExecStart=/usr/local/bin/shiftgate-daemon
+Restart=on-failure
+RestartSec=2s
+
+# Hardening & Kernel Attack-Surface Reduction
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectClock=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+MemoryMax=64M
+ReadWritePaths=/run/shiftgate /var/lib/shiftgate/records
+ReadOnlyPaths=/etc/shiftgate/server
+
+[Install]
+WantedBy=multi-user.target
+

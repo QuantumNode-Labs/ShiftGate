@@ -1,0 +1,22 @@
+services:
+  shiftgate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./docker-vault:/var/lib/shiftgate
+    environment:
+      - SHIFTGATE_OPERATOR=${SHIFTGATE_OPERATOR:-admin}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+    restart: unless-stopped
+

@@ -1,0 +1,14 @@
+/target/
+/web/node_modules/
+/web/dist/
+/web/src/wasm/
+/.demo-vault/
+/docker-vault/
+*.sgk
+*.qnk
+*.kek
+*.csks
+*.secret
+*.seed
+*.tsbuildinfo
+PASSPHRASE*.txt

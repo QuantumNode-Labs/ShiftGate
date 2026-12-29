@@ -1,0 +1,18 @@
+[package]
+name = "shiftgate-keygen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Vault provisioning, operator Argon2id keyfile issuer, key revocation, and gateway rotation CLI for ShiftGate"
+
+[dependencies]
+shiftgate-protocol = { path = "../shiftgate-protocol", default-features = false, features = ["native"] }
+crypshift-core = { workspace = true, features = ["backend-rustcrypto"] }
+crypshift-policy = { workspace = true, features = ["pure-rust"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+getrandom = { workspace = true }
+zeroize = { workspace = true }
+

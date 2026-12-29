@@ -1,0 +1,57 @@
+<!--
+  ShiftGate Wazuh SIEM Decoder & Correlation Rules
+  Drop decoder block into `/var/ossec/etc/decoders/local_decoder.xml`
+  and rules group into `/var/ossec/etc/rules/local_rules.xml`.
+-->
+
+<!-- DECODER -->
+<decoder name="shiftgate-siem">
+  <program_name>shiftgate-daemon</program_name>
+  <prematch>^SG_SIEM_EVENT </prematch>
+  <regex type="pcre2">^SG_SIEM_EVENT \{"action":"([^"]*)","component":"([^"]*)","detail":"([^"]*)","event":"([^"]*)","http_status":(\d+),"key_id":"([^"]*)","severity":"([^"]*)","srcip":"([^"]*)"\}</regex>
+  <order>action, component, detail, event, http_status, key_id, severity, srcip</order>
+</decoder>
+
+<!-- RULES -->
+<group name="shiftgate,pqc_pop_gateway,">
+  <rule id="100700" level="3">
+    <decoded_as>shiftgate-siem</decoded_as>
+    <description>ShiftGate PQC Gateway telemetry event ($(event)).</description>
+  </rule>
+
+  <rule id="100701" level="4">
+    <if_sid>100700</if_sid>
+    <field name="event">^auth_ping_ok$|^record_upserted$|^record_deleted$</field>
+    <description>ShiftGate: Verified NIST Category 5 Hybrid operator command ($(action)) by KeyId $(key_id).</description>
+    <group>authentication_success,</group>
+  </rule>
+
+  <rule id="100704" level="6">
+    <if_sid>100700</if_sid>
+    <field name="event">^unencrypted_probe$</field>
+    <description>ShiftGate: Unencrypted or malformed HTTP probe rejected on capability route.</description>
+    <group>web_scan,recon,</group>
+  </rule>
+
+  <rule id="100705" level="8">
+    <if_sid>100700</if_sid>
+    <field name="event">^auth_missing_token$|^auth_suite_floor_violation$|^auth_pqc_signature_failed$|^auth_downgraded_suite_rejected$|^auth_envelope_digest_mismatch$|^auth_challenge_invalid_or_expired$|^auth_kem_decapsulation_failed$|^record_signature_rejected$</field>
+    <description>ShiftGate: Cryptographic Proof-of-Possession or HMAC challenge ticket verification failed ($(detail)).</description>
+    <group>authentication_failed,cryptographic_attack,</group>
+  </rule>
+
+  <rule id="100706" level="10">
+    <if_sid>100700</if_sid>
+    <field name="event">^auth_challenge_replay_blocked$</field>
+    <description>ShiftGate: Replay attack blocked by post-authentication spent-nonce filter (KeyId $(key_id)).</description>
+    <group>authentication_failed,cryptographic_attack,</group>
+  </rule>
+
+  <rule id="100707" level="12" frequency="6" timeframe="60">
+    <if_matched_sid>100705</if_matched_sid>
+    <same_source_ip />
+    <description>ShiftGate: Repeated cryptographic PoP verification failures from $(srcip) -- trigger active firewall drop.</description>
+    <group>authentication_failures,attack,</group>
+  </rule>
+</group>
+

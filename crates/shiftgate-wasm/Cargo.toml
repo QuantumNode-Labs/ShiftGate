@@ -1,0 +1,25 @@
+[package]
+name = "shiftgate-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Zeroizing WebAssembly client engine for ShiftGate (Argon2id + ML-DSA-87 + ML-KEM-1024 + Mutual Response Auth)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+shiftgate-protocol = { path = "../shiftgate-protocol", default-features = false, features = ["wasm"] }
+crypshift-core = { workspace = true, features = ["wasm"] }
+crypshift-policy = { workspace = true, features = ["wasm"] }
+wasm-bindgen = "=0.2.130"
+getrandom = { workspace = true, features = ["js"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+zeroize = { workspace = true }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom_04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
+

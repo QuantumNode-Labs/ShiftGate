@@ -1,0 +1,60 @@
+name: CI & Security Verification
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Rust, WASM OPSEC, Fuzzing & E2E Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable + wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install wasm-bindgen-cli 0.2.130
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Run Rust unit tests
+        run: cargo test -p shiftgate-protocol -p shiftgate-keygen -p shiftgate-daemon
+
+      - name: Build release binaries with path remapping
+        run: |
+          RUSTFLAGS="--remap-path-prefix=$(pwd)=/src --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$HOME=/build" \
+            cargo build --release -p shiftgate-keygen -p shiftgate-daemon -p shiftgate-fuzz
+
+      - name: Execute 510k+ cryptographic & live Unix-socket fuzzing campaign
+        run: ./target/release/shiftgate-fuzz
+
+      - name: Build OPSEC-sanitized WebAssembly module
+        run: python3 scripts/build_wasm.py
+
+      - name: Build TypeScript SDK & Admin Console
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run live E2E protocol & anti-MITM verification
+        run: node scripts/verify_e2e.mjs
+

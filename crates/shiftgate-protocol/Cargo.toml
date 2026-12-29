@@ -1,0 +1,28 @@
+[package]
+name = "shiftgate-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Shared NIST Category 5 Hybrid Proof-of-Possession protocol primitives for ShiftGate"
+
+[features]
+default = ["native"]
+native = ["crypshift-core/backend-rustcrypto", "crypshift-policy/pure-rust"]
+wasm = ["crypshift-core/wasm", "crypshift-policy/wasm", "getrandom/js"]
+
+[dependencies]
+crypshift-core = { workspace = true }
+crypshift-policy = { workspace = true }
+argon2 = { workspace = true }
+aes-gcm = { workspace = true }
+hkdf = { workspace = true }
+hmac = { workspace = true }
+sha2 = { workspace = true }
+subtle = { workspace = true }
+zeroize = { workspace = true }
+getrandom = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
